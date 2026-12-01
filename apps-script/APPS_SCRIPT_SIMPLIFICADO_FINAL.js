@@ -1354,8 +1354,8 @@ function consideracionCambioDeAnio_(data) {
   const anioViaje = Number(String(data.fechaInicio || '').slice(6, 10));
   const anioPropuesta = Number(String(data.fechaEmision || '').slice(6, 10));
   if (!anioViaje || !anioPropuesta || anioViaje <= anioPropuesta) return '';
-  return '<li style="margin-bottom:4px;"><strong>Tu viaje inicia en ' + anioViaje + ':</strong> para respetar el costo de ' +
-    'esta propuesta, la póliza debe <strong>emitirse y pagarse en ' + anioPropuesta + '</strong>; de lo contrario, ' +
+  return '<li style="margin-bottom:4px;">Ya que tu viaje comienza en <strong>' + anioViaje + '</strong>, por políticas ' +
+    'de suscripción, para respetar el costo de esta propuesta la póliza debe <strong>emitirse y pagarse en ' + anioPropuesta + '</strong>; de lo contrario, ' +
     'no se podrán respetar las primas y especificaciones. Una vez emitida, no se permiten ' +
     '<strong>endosos ni modificaciones</strong>.</li>';
 }
