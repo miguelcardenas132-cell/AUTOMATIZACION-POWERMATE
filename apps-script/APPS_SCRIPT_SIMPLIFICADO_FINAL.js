@@ -1343,6 +1343,23 @@ function filaResumen_(etiqueta, valor) {
 }
 
 /**
+ * Viaje que inicia en un año posterior al de la propuesta (ej. propuesta en
+ * 2026, salida en 2027): la prima solo se respeta si la póliza se emite y se
+ * paga en el año de la propuesta, y ya emitida no admite endosos ni
+ * modificaciones. Devuelve la viñeta (en negritas, primera de
+ * "Consideraciones Importantes") o '' si el viaje inicia el mismo año.
+ */
+function consideracionCambioDeAnio_(data) {
+  const anioViaje = Number(String(data.fechaInicio || '').slice(6, 10));
+  const anioPropuesta = Number(String(data.fechaEmision || '').slice(6, 10));
+  if (!anioViaje || !anioPropuesta || anioViaje <= anioPropuesta) return '';
+  return '<li style="margin-bottom:4px;"><strong>Tu viaje inicia en ' + anioViaje + ':</strong> para respetar el costo de ' +
+    'esta propuesta, la póliza debe <strong>emitirse y pagarse en ' + anioPropuesta + '</strong>; de lo contrario, ' +
+    'aplicarán las primas y especificaciones vigentes para ' + anioViaje + '. Una vez emitida, no se permiten ' +
+    '<strong>endosos ni modificaciones</strong>.</li>';
+}
+
+/**
  * Correo de la propuesta aprobada (diseño "mailing_propuesta_senior79",
  * 2026-11): encabezado verde con destino y días, resumen, planes, aviso de
  * pasajeros fuera de edad (solo si hay), los 3 recuadros para solicitar la
@@ -1385,6 +1402,7 @@ function construirCorreoAprobado_(data) {
   const asegurados = data.numAsegurados + '<br><span style="font-weight:normal;">' +
     data.asegurados.map((a) => escaparHtml_(a.nombre) + ' (' + a.edad + ' años)').join('<br>') + '</span>';
   const urlEmision = construirUrlEmision_(data);
+  const cambioAnio = consideracionCambioDeAnio_(data);
   const avisoExcluidos = data.pasajerosExcluidos && data.pasajerosExcluidos.length
     ? '<tr><td style="padding:20px 32px 4px 32px;">' +
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fff7e6" ' +
@@ -1489,6 +1507,7 @@ function construirCorreoAprobado_(data) {
       recuadro(
         tituloRecuadro('&#9888;&#65039;', 'Consideraciones Importantes') +
         '<ul style="margin:0;padding-left:20px;">' +
+          cambioAnio +
           '<li style="margin-bottom:4px;">Verifica que la información de los asegurados y del contratante sea correcta.</li>' +
           '<li style="margin-bottom:4px;">Tendrás hasta un máximo de <strong>' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' horas hábiles</strong> ' +
             'para solicitar tu emisión después de recibir la cotización.</li>' +

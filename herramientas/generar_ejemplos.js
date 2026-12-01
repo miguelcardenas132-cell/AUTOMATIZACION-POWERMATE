@@ -82,6 +82,11 @@ const rechazos = {
 fs.mkdirSync(salida, { recursive: true });
 fs.writeFileSync(path.join(salida, 'propuesta_aprobada.html'), __gas.pdf(aprobado));
 fs.writeFileSync(path.join(salida, 'correo_aprobado.html'), envolver(__gas.aprobado(aprobado)));
+// Viaje que inicia el año siguiente: el correo agrega la consideración de emitir y pagar este año.
+const anioSiguiente = new Date(hoy.getFullYear() + 1, 0, 20);
+const aprobadoAnioSiguiente = solicitud(Math.round((anioSiguiente - hoy) / DIA), 14, tres);
+fs.writeFileSync(path.join(salida, 'correo_aprobado_anio_siguiente.html'), envolver(__gas.aprobado(aprobadoAnioSiguiente)));
+console.log('correo_aprobado_anio_siguiente.html -> ' + aprobadoAnioSiguiente.estatus + ' (salida ' + aprobadoAnioSiguiente.fechaInicio + ')');
 console.log('propuesta_aprobada.html / correo_aprobado.html -> ' + aprobado.estatus);
 Object.keys(rechazos).forEach(function (motivo) {
   const data = rechazos[motivo];
