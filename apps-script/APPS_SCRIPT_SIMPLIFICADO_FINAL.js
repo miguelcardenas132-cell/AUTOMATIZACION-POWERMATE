@@ -1345,7 +1345,8 @@ function filaResumen_(etiqueta, valor) {
 /**
  * Viaje que inicia en un año posterior al de la propuesta (ej. propuesta en
  * 2026, salida en 2027): la prima solo se respeta si la póliza se emite y se
- * paga en el año de la propuesta, y ya emitida no admite endosos ni
+ * paga en el año de la propuesta (si no, no se respetan primas ni
+ * especificaciones), y ya emitida no admite endosos ni
  * modificaciones. Devuelve la viñeta (en negritas, primera de
  * "Consideraciones Importantes") o '' si el viaje inicia el mismo año.
  */
@@ -1355,7 +1356,7 @@ function consideracionCambioDeAnio_(data) {
   if (!anioViaje || !anioPropuesta || anioViaje <= anioPropuesta) return '';
   return '<li style="margin-bottom:4px;"><strong>Tu viaje inicia en ' + anioViaje + ':</strong> para respetar el costo de ' +
     'esta propuesta, la póliza debe <strong>emitirse y pagarse en ' + anioPropuesta + '</strong>; de lo contrario, ' +
-    'aplicarán las primas y especificaciones vigentes para ' + anioViaje + '. Una vez emitida, no se permiten ' +
+    'no se podrán respetar las primas y especificaciones. Una vez emitida, no se permiten ' +
     '<strong>endosos ni modificaciones</strong>.</li>';
 }
 
