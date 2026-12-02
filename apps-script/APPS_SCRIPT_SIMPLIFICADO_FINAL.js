@@ -107,6 +107,9 @@ const CONFIG = {
     FECHA_REGRESO: 'entry.11076833'   // "Fecha de Regreso"
   },
 
+  // A dónde se manda la propuesta o el rechazo si la solicitud no trae correo.
+  CORREO_SIN_DESTINATARIO: 'segurodeviaje@segurosatlas.com.mx',
+
   // Enlaces del cuerpo del correo.
   URL_PORTAL_AGENTES: 'https://www.atlasconmigo.com.mx/login',
   URL_AVISO_PRIVACIDAD: 'https://www.segurosatlas.com.mx/aviso-de-privacidad',
@@ -1757,11 +1760,17 @@ function guardarHtmlEnDrive_(htmlContenido, nombreArchivo) {
  */
 function enviarWebhookPowerAutomate_(archivoHtml, data, htmlCotizacion) {
   const aprobado = data.estatus === CONFIG.ESTATUS.APROBADO;
+  // Sin correo de quien solicita, Outlook rechaza el envío ("To" vacío) y el
+  // flujo falla. En ese caso el correo va a Seguro de Viaje con un aviso en
+  // el asunto, para darle seguimiento a mano.
+  const correo = String(data.emailCliente || '').trim();
+  const sinCorreo = !/@/.test(correo);
+  if (sinCorreo) Logger.log('⚠️ Folio ' + data.folio + ' sin correo de quien solicita; se manda a ' + CONFIG.CORREO_SIN_DESTINATARIO);
 
   const payload = {
-    emailCliente: data.emailCliente,
+    emailCliente: sinCorreo ? CONFIG.CORREO_SIN_DESTINATARIO : correo,
     correoCC: data.correoCC,
-    asunto: construirAsunto_(data),
+    asunto: (sinCorreo ? '[SIN CORREO DEL SOLICITANTE] ' : '') + construirAsunto_(data),
     estatus: data.estatus,
     cuerpoCorreoHtml: data.cuerpoCorreoHtml,
 
