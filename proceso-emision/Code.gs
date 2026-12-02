@@ -72,6 +72,24 @@ const CONFIG_EMISION = {
    * Cualquier otro valor se trata como 'PRUEBAS'.
    */
   ETAPA: 'PILOTO',
+
+  /**
+   * EXPEDIENTE en OneDrive. En cada solicitud de emisión que procede (no en
+   * rechazos ni en ETAPA 'PRUEBAS') se manda a Power Automate la carpeta
+   * CARPETA_BASE/<año>/<CONTRATANTE> - <FOLIO> con: los correos que salieron
+   * (en PDF), los archivos que subió el cliente y el cálculo de prima en
+   * Excel. Power Automate guarda ahí esos archivos y el SLIP en PDF.
+   * PLANTILLA_PRIMAS es tu Excel de cálculo, subido a Google Drive con ese
+   * nombre exacto; el script solo cambia la celda de prima neta (CELDA_PRIMA)
+   * con el "Costo en USD" del plan elegido.
+   */
+  EXPEDIENTE: {
+    ACTIVO: true,
+    CARPETA_BASE: '/SEGURO DE VIAJE/EMISIONES',
+    PLANTILLA_PRIMAS: 'CALCULO_DE_PRIMA_MASTER_79.xlsx',
+    CELDA_PRIMA: 'N13'
+  },
+
   CORREOS_PRUEBAS: [
     'mhidalgo@segurosatlas.com.mx'
     // , 'equintanar@segurosatlas.com.mx'  // descomentar para que Eloisa también reciba las pruebas
@@ -245,6 +263,7 @@ function onFormSubmitSolicitudEmision(e) {
   else if (solicitud.vigencia.estado === 'VENCIDA') payload = construirRechazoVigencia_(solicitud);
   else payload = construirCorreos_(solicitud);
   aplicarEtapa_(payload);
+  agregarExpediente_(payload, solicitud);
   enviarAPowerAutomate_(payload);
 }
 
@@ -981,6 +1000,150 @@ function rtfTexto_(texto) {
 // ============================================================================
 
 /** Archivos como { nombre, contenidoBase64 } para el campo Attachments de Outlook. */
+// ============================================================================
+// 5b. EXPEDIENTE EN ONEDRIVE
+// ============================================================================
+
+/**
+ * Agrega payload.expediente = { carpeta, slipPdf, archivos[] } cuando la
+ * solicitud procede (lleva el correo SEGURO_VIAJE) y no estamos en PRUEBAS.
+ * Va después de aplicarEtapa_, para que los PDF de los correos digan a quién
+ * se mandaron de verdad. Si algo falla aquí, se registra y los correos salen
+ * igual (sin expediente).
+ */
+function agregarExpediente_(payload, solicitud) {
+  const E = CONFIG_EMISION.EXPEDIENTE;
+  const etapa = String(CONFIG_EMISION.ETAPA || '').toUpperCase().trim();
+  const procede = payload.correos.some(function (c) { return c.tipo === 'SEGURO_VIAJE'; });
+  if (!E.ACTIVO || !procede || (etapa !== 'PILOTO' && etapa !== 'PRODUCCION')) return;
+  try {
+    payload.expediente = construirExpediente_(payload, solicitud);
+  } catch (error) {
+    Logger.log('⚠️ No se armó el expediente: ' + error.message);
+  }
+}
+
+function construirExpediente_(payload, solicitud) {
+  const E = CONFIG_EMISION.EXPEDIENTE;
+  const datos = datosContratante_(solicitud);
+  const anio = Utilities.formatDate(solicitud.fecha, 'America/Mexico_City', 'yyyy');
+  const carpeta = E.CARPETA_BASE + '/' + anio + '/' +
+    nombreArchivoSeguro_((datos.contratante || 'SIN CONTRATANTE') + ' - ' + (solicitud.folio || 'SIN FOLIO'));
+  const usados = {};
+  const unico = function (nombre) {
+    let limpio = nombreArchivoSeguro_(nombre);
+    const punto = limpio.lastIndexOf('.');
+    const base = punto > 0 ? limpio.slice(0, punto) : limpio, ext = punto > 0 ? limpio.slice(punto) : '';
+    for (let n = 2; usados[limpio.toLowerCase()]; n++) limpio = base + ' (' + n + ')' + ext;
+    usados[limpio.toLowerCase()] = true;
+    return limpio;
+  };
+  const etiquetas = { TCI: 'Correo - Solicitud de TCI', TCC: 'Correo - Solicitud de TCC',
+    SEGURO_VIAJE: 'Correo - Solicitud de emision', CONFIRMACION: 'Correo - Confirmacion al cliente' };
+
+  const archivos = [];
+  payload.correos.forEach(function (correo) {
+    archivos.push({ nombre: unico((etiquetas[correo.tipo] || 'Correo - ' + correo.tipo) + '.pdf'),
+      contenidoBase64: Utilities.base64Encode(correoEnPdf_(correo, payload, solicitud).getBytes()) });
+  });
+  adjuntosPayload_(solicitud.archivos).forEach(function (a) {
+    archivos.push({ nombre: unico(a.nombre), contenidoBase64: a.contenidoBase64 });
+  });
+  const primas = excelPrimas_(valorPregunta_(solicitud, 'Costo en USD'), solicitud.folio);
+  if (primas) archivos.push({ nombre: unico(primas.getName()), contenidoBase64: Utilities.base64Encode(primas.getBytes()) });
+
+  return { carpeta: carpeta, slipPdf: unico(payload.slip.nombrePdf), archivos: archivos };
+}
+
+/** OneDrive no admite " * : < > ? / \ | en nombres. */
+function nombreArchivoSeguro_(nombre) {
+  return String(nombre || 'archivo').replace(/["*:<>?\/\\|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+/** El correo como quedó al enviarse: De, Para, CC, Asunto, Fecha y Adjuntos, y el cuerpo. */
+function correoEnPdf_(correo, payload, solicitud) {
+  const fila = function (k, v) {
+    return '<tr><td style="padding:3px 10px 3px 0;color:#555;width:70px;vertical-align:top;">' + k + '</td>' +
+      '<td style="padding:3px 0;">' + escapar_(v) + '</td></tr>';
+  };
+  const adjuntos = correo.adjuntos.map(function (a) { return a.nombre; })
+    .concat(correo.tipo === 'SEGURO_VIAJE' && payload.slip ? [payload.slip.nombrePdf] : []);
+  const html = '<html><head><meta charset="UTF-8"></head><body style="font-family:Arial,sans-serif;font-size:10pt;">' +
+    '<table style="border-collapse:collapse;width:100%;border-bottom:1px solid #999;margin-bottom:12px;font-size:9.5pt;">' +
+      fila('De', CONFIG_EMISION.CORREO_SEGURO_VIAJE) + fila('Para', correo.para) +
+      (correo.cc ? fila('CC', correo.cc.split(';').join('; ')) : '') + fila('Asunto', correo.asunto) +
+      fila('Fecha', Utilities.formatDate(solicitud.fecha, 'America/Mexico_City', 'dd/MM/yyyy HH:mm') + ' hrs') +
+      fila('Adjuntos', adjuntos.length ? adjuntos.join(', ') : '—') +
+    '</table>' + correo.cuerpoHtml + '</body></html>';
+  return Utilities.newBlob(html, 'text/html', 'correo.html').getAs('application/pdf');
+}
+
+/**
+ * Copia de la plantilla de cálculo de prima con la prima neta capturada.
+ * Solo cambia esa celda y los resultados guardados de sus fórmulas (el Excel
+ * además recalcula al abrir), así que el formato queda idéntico. Regresa
+ * null (y lo registra) si no encuentra la plantilla o el costo no es número.
+ */
+function excelPrimas_(costoTexto, folio) {
+  const E = CONFIG_EMISION.EXPEDIENTE;
+  const prima = Number(String(costoTexto || '').replace(/[^0-9.]/g, ''));
+  try {
+    const archivos = DriveApp.getFilesByName(E.PLANTILLA_PRIMAS);
+    let plantilla = null;
+    while (archivos.hasNext() && !plantilla) { const a = archivos.next(); if (!a.isTrashed()) plantilla = a; }
+    if (!plantilla) throw new Error('no encontré "' + E.PLANTILLA_PRIMAS + '" en Google Drive');
+    if (!prima) throw new Error('el "Costo en USD" capturado ("' + costoTexto + '") no es un número');
+
+    const zip = plantilla.getBlob().setContentType('application/zip');
+    const partes = Utilities.unzip(zip).map(function (parte) {
+      const nombre = parte.getName();
+      if (nombre === 'xl/worksheets/sheet1.xml') {
+        return Utilities.newBlob(rellenarPrimaXml_(parte.getDataAsString('UTF-8'), E.CELDA_PRIMA, prima), 'application/xml', nombre);
+      }
+      if (nombre === 'xl/workbook.xml') {
+        return Utilities.newBlob(recalcularAlAbrirXml_(parte.getDataAsString('UTF-8')), 'application/xml', nombre);
+      }
+      return parte;
+    });
+    const nombre = 'CALCULO DE PRIMA - ' + (folio || 'SIN FOLIO') + '.xlsx';
+    return Utilities.zip(partes, nombre).setContentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  } catch (error) {
+    Logger.log('⚠️ No se generó el Excel de primas: ' + error.message);
+    return null;
+  }
+}
+
+/**
+ * Pone la prima en la celda indicada y actualiza el resultado guardado de
+ * las fórmulas de la hoja que dependen de ella (porcentajes de M5:M10,
+ * subtotal, IVA, total y comisión). Funciones puras: se prueban sin Google.
+ */
+function rellenarPrimaXml_(xml, celda, prima) {
+  const numero = function (ref) {
+    const m = xml.match(new RegExp('<c r="' + ref + '"[^>]*>(?:<f[^>]*/>|<f[^>]*>[^<]*</f>)?<v>([^<]*)</v>'));
+    return m ? Number(m[1]) : 0;
+  };
+  const poner = function (ref, valor) {
+    xml = xml.replace(new RegExp('(<c r="' + ref + '"[^>]*>(?:<f[^>]*/>|<f[^>]*>[^<]*</f>)?)<v>[^<]*</v>'),
+      '$1<v>' + Math.round(valor * 1e6) / 1e6 + '</v>');
+  };
+  poner(celda, prima);
+  if (celda === 'N13') {
+    let suma = 0;
+    ['5', '6', '7', '8', '10'].forEach(function (r) { const v = prima * numero('M' + r); suma += v; poner('N' + r, v); });
+    poner('N11', suma);
+    poner('N14', prima * 0.16);
+    poner('N15', prima * 1.16);
+    poner('N16', prima * numero('N18'));
+  }
+  return xml;
+}
+
+function recalcularAlAbrirXml_(xml) {
+  if (/fullCalcOnLoad=/.test(xml)) return xml;
+  return xml.replace(/<calcPr\b/, '<calcPr fullCalcOnLoad="1"');
+}
+
 function adjuntosPayload_(archivos) {
   return archivos.map(function (a) {
     return { nombre: a.nombre, contenidoBase64: Utilities.base64Encode(a.blob.getBytes()) };
@@ -1032,6 +1195,28 @@ function probarCorreosEmision() {
   const pruebas = desviarAPruebas_(payload);
   enviarAPowerAutomate_(payload);
   Logger.log('✅ Enviados ' + payload.correos.length + ' correos de prueba a ' + pruebas);
+}
+
+/**
+ * Revisa el expediente SIN enviar nada: guarda en tu Google Drive (carpeta
+ * raíz) el Excel de primas llenado con 159.41 USD y un correo de ejemplo en
+ * PDF, y muestra en el registro la carpeta y los archivos que se mandarían.
+ * Ejecútala una vez después de subir la plantilla de primas a Drive.
+ */
+function probarExpediente() {
+  const excel = excelPrimas_('159.41', 'PRUEBA');
+  if (excel) {
+    DriveApp.createFile(excel.setName('PRUEBA - CALCULO DE PRIMA.xlsx'));
+    Logger.log('✅ Excel de primas guardado en tu Drive: "PRUEBA - CALCULO DE PRIMA.xlsx" (prima neta 159.41).');
+  }
+  const solicitud = { respuestas: [{ titulo: 'Nombre Completo del Contratante', texto: 'Contratante de Prueba', archivos: [] },
+    { titulo: 'Costo en USD', texto: '159.41', archivos: [] }], archivos: [], fecha: new Date(), folio: 'SEGURO_VIAJE_+79-PRUEBA-0001' };
+  const payload = { slip: { nombrePdf: 'SLIP_PRUEBA.pdf' }, correos: [{ tipo: 'SEGURO_VIAJE', para: CONFIG_EMISION.CORREO_SEGURO_VIAJE,
+    cc: '', asunto: 'Correo de prueba del expediente', cuerpoHtml: '<p>Hola, buen día.</p><p>Este es un correo de prueba.</p>', adjuntos: [] }] };
+  const expediente = construirExpediente_(payload, solicitud);
+  DriveApp.createFile(correoEnPdf_(payload.correos[0], payload, solicitud).setName('PRUEBA - Correo en PDF.pdf'));
+  Logger.log('Carpeta: ' + expediente.carpeta);
+  Logger.log('Archivos: ' + expediente.archivos.map(function (a) { return a.nombre; }).join(' | ') + ' | ' + expediente.slipPdf);
 }
 
 /** Manda a CORREOS_PRUEBAS el correo de rechazo por vigencia, con datos ficticios. */

@@ -199,6 +199,38 @@ manual (HTTP) → Create file → Convert file → Apply to each (correos)
 fuera de Select o va como texto, Outlook lo vuelve a codificar y llega dañado ("Acrobat no
 pudo abrir…").
 
+## Expediente en OneDrive
+
+Cada solicitud de emisión que procede (no rechazos, no `ETAPA: 'PRUEBAS'`) guarda su expediente en
+`OneDrive / SEGURO DE VIAJE / EMISIONES / <año> / <CONTRATANTE> - <FOLIO>`:
+
+| Archivo | Quién lo arma |
+|---|---|
+| `Correo - Solicitud de TCI.pdf`, `… de TCC.pdf`, `… de emision.pdf`, `… Confirmacion al cliente.pdf` | `Code.gs` (De, Para, CC, Asunto, Fecha, Adjuntos y el cuerpo) |
+| Archivos que subió el cliente (propuesta, CSF, INE…) | `Code.gs` |
+| `CALCULO DE PRIMA - <folio>.xlsx` | `Code.gs`: copia de la plantilla con la prima neta (`N13`) = *Costo en USD* |
+| `SLIP_<folio>.pdf` | Power Automate (*Convertir archivo*) |
+
+- La plantilla de primas se sube a Google Drive con el nombre `CALCULO_DE_PRIMA_MASTER_79.xlsx`
+  (`CONFIG_EMISION.EXPEDIENTE.PLANTILLA_PRIMAS`). Solo cambia la celda de prima neta; el formato
+  y las fórmulas quedan igual y el Excel recalcula al abrirse.
+- La subcarpeta de la póliza (número de póliza, con póliza, recibo, factura y condiciones) y las
+  respuestas de Daños con el número de TCI/TCC se siguen guardando a mano.
+- `probarExpediente()` guarda en tu Drive un Excel y un correo en PDF de prueba, sin enviar nada.
+- Para que lo vea el equipo: compartir la carpeta `EMISIONES` desde OneDrive (Puede editar).
+
+**Power Automate** (flujo "Solicitud de Emisión SV"), al final, después del *Apply to each* de los
+correos:
+1. *Condición*: `empty(triggerBody()?['expediente'])` es igual a `false`.
+2. En *Sí*: *Apply to each* sobre `triggerBody()?['expediente']?['archivos']` con OneDrive ›
+   *Crear archivo*: ruta `triggerBody()?['expediente']?['carpeta']`, nombre `item()?['nombre']`,
+   contenido `base64ToBinary(item()?['contenidoBase64'])`.
+3. Después del *Apply to each* (también en *Sí*): OneDrive › *Crear archivo* con ruta
+   `triggerBody()?['expediente']?['carpeta']`, nombre `triggerBody()?['expediente']?['slipPdf']` y
+   contenido `body('Convert_file')`.
+
+OneDrive crea la carpeta al guardar el primer archivo.
+
 ## Etapas
 
 `ETAPA` en `Code.gs` decide a quién llegan los correos de cada envío del formulario. Se cambia

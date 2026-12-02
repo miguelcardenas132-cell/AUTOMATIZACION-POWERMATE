@@ -54,6 +54,31 @@
                     }
                 }
             }
+        },
+        "expediente": {
+            "type": "object",
+            "properties": {
+                "carpeta": {
+                    "type": "string"
+                },
+                "slipPdf": {
+                    "type": "string"
+                },
+                "archivos": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "nombre": {
+                                "type": "string"
+                            },
+                            "contenidoBase64": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
