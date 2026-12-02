@@ -107,9 +107,6 @@ const CONFIG = {
     FECHA_REGRESO: 'entry.11076833'   // "Fecha de Regreso"
   },
 
-  // A dónde se manda la propuesta o el rechazo si la solicitud no trae correo.
-  CORREO_SIN_DESTINATARIO: 'segurodeviaje@segurosatlas.com.mx',
-
   // Enlaces del cuerpo del correo.
   URL_PORTAL_AGENTES: 'https://www.atlasconmigo.com.mx/login',
   URL_AVISO_PRIVACIDAD: 'https://www.segurosatlas.com.mx/aviso-de-privacidad',
@@ -320,6 +317,10 @@ function onFormSubmit(e) {
 
   try {
     const valores = sheet.getRange(fila, 1, 1, sheet.getLastColumn()).getValues()[0];
+    if (sinCorreoSolicitante_(encabezados, valores)) {
+      marcarEstadoFila_(sheet, fila, encabezados, OMITIDA_SIN_CORREO);
+      return;
+    }
     const data = construirDatosSolicitud_(fila, encabezados, valores);
     procesarSolicitud_(data);
     registrarFolioFila_(sheet, fila, encabezados, data.folio);
@@ -329,6 +330,19 @@ function onFormSubmit(e) {
     marcarEstadoFila_(sheet, fila, encabezados, 'ERROR: ' + error.message);
     throw error;
   }
+}
+
+/**
+ * Respuesta sin correo de quien solicita: pasa cuando contestan "No, mi
+ * viaje inicia en menos de 5 días" y el formulario se cierra ahí ("¡Lo
+ * sentimos!"), sin pedir correo ni datos del viaje. No hay a quién
+ * escribirle, así que no se manda nada a Power Automate (Outlook marcaría
+ * error por destinatario vacío): solo se anota en la hoja.
+ */
+const OMITIDA_SIN_CORREO = 'OMITIDA — sin correo de quien solicita (el formulario se cerró antes; no se envía nada)';
+
+function sinCorreoSolicitante_(encabezados, valores) {
+  return !/@/.test(String(valorOpcional_(encabezados, valores, CONFIG.COL_EMAIL_CLIENTE) || ''));
 }
 
 /**
@@ -1760,17 +1774,11 @@ function guardarHtmlEnDrive_(htmlContenido, nombreArchivo) {
  */
 function enviarWebhookPowerAutomate_(archivoHtml, data, htmlCotizacion) {
   const aprobado = data.estatus === CONFIG.ESTATUS.APROBADO;
-  // Sin correo de quien solicita, Outlook rechaza el envío ("To" vacío) y el
-  // flujo falla. En ese caso el correo va a Seguro de Viaje con un aviso en
-  // el asunto, para darle seguimiento a mano.
-  const correo = String(data.emailCliente || '').trim();
-  const sinCorreo = !/@/.test(correo);
-  if (sinCorreo) Logger.log('⚠️ Folio ' + data.folio + ' sin correo de quien solicita; se manda a ' + CONFIG.CORREO_SIN_DESTINATARIO);
 
   const payload = {
-    emailCliente: sinCorreo ? CONFIG.CORREO_SIN_DESTINATARIO : correo,
+    emailCliente: String(data.emailCliente || '').trim(),
     correoCC: data.correoCC,
-    asunto: (sinCorreo ? '[SIN CORREO DEL SOLICITANTE] ' : '') + construirAsunto_(data),
+    asunto: construirAsunto_(data),
     estatus: data.estatus,
     cuerpoCorreoHtml: data.cuerpoCorreoHtml,
 
@@ -2077,6 +2085,10 @@ function procesarPegadoMasivo() {
     if (indiceEstado !== -1 && valores[indiceEstado]) continue; // ya procesada
 
     try {
+      if (sinCorreoSolicitante_(encabezados, valores)) {
+        marcarEstadoFila_(sheet, fila, encabezados, OMITIDA_SIN_CORREO);
+        continue;
+      }
       const data = construirDatosSolicitud_(fila, encabezados, valores);
       procesarSolicitud_(data);
       registrarFolioFila_(sheet, fila, encabezados, data.folio);
