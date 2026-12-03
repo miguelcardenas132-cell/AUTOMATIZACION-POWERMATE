@@ -1684,11 +1684,10 @@ function motivoRechazoExcesoAsegurados_(data) {
  * Viaje, las fechas deben ser coherentes para poder cotizar.
  */
 function motivoRechazoDuracion_(data) {
-  return '<p style="margin:0 0 14px 0;">Tu solicitud para el destino <strong>' + escaparHtml_(data.destino) + '</strong>, ' +
-    'del <strong>' + escaparHtml_(data.fechaInicio) + '</strong> al <strong>' + escaparHtml_(data.fechaFin) + '</strong> ' +
-    '(<strong>' + data.duracionDias + ' días</strong>), no pudo ser procesada.</p>' +
-    '<p style="margin:0 0 14px 0;">Las pólizas del Seguro de Viaje SENIOR +79 son <strong>anuales</strong>: la duración ' +
-    'máxima del viaje es de <strong>' + CONFIG.DURACION_MAXIMA_DIAS + ' días</strong>, contando el día de salida y el de regreso.</p>' +
+  return '<p style="margin:0 0 14px 0;">Tu solicitud para el destino <strong>' + escaparHtml_(data.destino) + '</strong> ' +
+    'no pudo ser procesada.</p>' +
+    '<p style="margin:0 0 14px 0;">Las pólizas del Seguro de Viaje SENIOR +79 son <strong>anuales</strong>, por lo que ' +
+    'la duración del viaje no puede ser mayor a un año.</p>' +
     '<p style="margin:0;">Te invitamos a ajustar las fechas y enviar nuevamente tu solicitud.</p>';
 }
 
