@@ -935,7 +935,7 @@ function leerAsegurados_(solicitud) {
       nacimiento: fechaSlip_(texto('Fecha de Nacimiento' + sufijo)),
       sexo: sexoSlip_(texto('Sexo' + sufijo)),
       contacto: (texto('Contacto de Emergencia' + sufijo) || '-').toUpperCase(),
-      telefono: texto('Teléfono Contacto de Emergencia' + sufijo) || '-',
+      telefono: telefonoSlip_(texto('Teléfono Contacto de Emergencia' + sufijo)),
       beneficiario: (texto('Nombre Beneficiario' + sufijo) || '-').toUpperCase()
     });
   }
@@ -946,6 +946,19 @@ function leerAsegurados_(solicitud) {
 function fechaSlip_(valor) {
   const partes = String(valor || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   return partes ? partes[3] + '/' + partes[2] + '/' + partes[1] : (valor || '-');
+}
+
+/**
+ * "3312345678", "33-1234-5678", "+52 1 33 1234 5678" -> "331 234 5678".
+ * Si no son 10 dígitos (quitando lada 52 / 521), se deja como lo escribieron.
+ */
+function telefonoSlip_(valor) {
+  const texto = String(valor || '').trim();
+  if (!texto) return '-';
+  let d = texto.replace(/\D/g, '');
+  if (d.length === 13 && d.indexOf('521') === 0) d = d.slice(3);
+  else if (d.length === 12 && d.indexOf('52') === 0) d = d.slice(2);
+  return d.length === 10 ? d.slice(0, 3) + ' ' + d.slice(3, 6) + ' ' + d.slice(6) : texto;
 }
 
 function sexoSlip_(valor) {
