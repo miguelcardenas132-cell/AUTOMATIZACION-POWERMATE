@@ -250,7 +250,7 @@ const FUENTE_CORREO = "'Aptos Display',Arial,sans-serif";
 
 // Ancho máximo de la tarjeta del correo en computadora, en px. En pantallas
 // más angostas (teléfono) la tarjeta se ajusta al ancho disponible.
-const ANCHO_CORREO = 850;
+const ANCHO_CORREO = 600;
 
 // Letra del texto corrido del correo después del resumen (avisos,
 // indicaciones, recuadros, "Saludos."). El saludo, la introducción y las
