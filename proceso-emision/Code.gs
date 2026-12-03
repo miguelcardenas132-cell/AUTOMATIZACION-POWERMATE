@@ -768,7 +768,9 @@ function correoSeguroViaje_(solicitud, d, slip) {
   const v = solicitud.vigencia || { estado: 'SIN_VALIDAR', motivo: 'no se revisó' };
   const vigencia = v.estado === 'AUTORIZADA'
     ? '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:8px 12px;margin-bottom:10px;color:#7a5b00;">' +
-      '✔ <strong>Emisión autorizada manualmente fuera de vigencia</strong>' + (v.vence ? ' (la propuesta vencía el ' + fechaTexto_(v.vence) + ')' : '') +
+      (v.estadoOriginal === 'VENCIDA'
+        ? '✔ <strong>Emisión autorizada manualmente fuera de vigencia</strong>' + (v.vence ? ' (la propuesta vencía el ' + fechaTexto_(v.vence) + ')' : '')
+        : '✔ <strong>Solicitud reprocesada manualmente</strong>' + (v.vence ? ' (propuesta vigente hasta el ' + fechaTexto_(v.vence) + ')' : '')) +
       (v.autorizadoPor ? ' por ' + escapar_(v.autorizadoPor) : '') + ' el ' + fechaTexto_(v.autorizadoEl) + '.</div>'
     : v.estado === 'VIGENTE'
     ? '<div style="padding:0 12px 10px 12px;color:' + COLORES_EMISION.VERDE + ';">✔ Propuesta vigente hasta el <strong>' +
@@ -1234,7 +1236,10 @@ function autorizarSolicitudVencida() {
   const d = datosContratante_(previa.solicitud);
   const aviso = previa.estadoOriginal === 'VENCIDA'
     ? 'La propuesta vencía el ' + fechaTexto_(previa.solicitud.vigencia.vence) + '.'
-    : '⚠️ Esta solicitud NO fue rechazada por vigencia (' + previa.estadoOriginal + '): probablemente ya se procesó normal y se volverían a mandar los correos.';
+    : previa.estadoOriginal === 'VIGENTE'
+      ? 'Con la regla actual esta solicitud está VIGENTE (vence el ' + fechaTexto_(previa.solicitud.vigencia.vence) + '). ' +
+        'Si al cliente le llegó un rechazo (regla anterior), confirma para procesarla. Si ya se procesó normal, cancela para no duplicar correos.'
+      : '⚠️ No se pudo revisar la vigencia (' + previa.estadoOriginal + ').';
   const ok = ui.alert('Confirmar autorización',
     'Folio: ' + folio + '\nContratante: ' + d.contratante + '\nCorreo: ' + (d.correo || 'sin correo') +
     '\nSolicitud recibida: ' + Utilities.formatDate(res.getTimestamp(), 'America/Mexico_City', 'dd/MM/yyyy HH:mm') +
@@ -1286,14 +1291,14 @@ function prepararAutorizacion_(respuesta) {
   }
   const original = validarVigencia_(solicitud);
   solicitud.vigencia = {
-    estado: 'AUTORIZADA', vence: original.vence, envio: original.envio, salida: original.salida,
+    estado: 'AUTORIZADA', estadoOriginal: original.estado, vence: original.vence, envio: original.envio, salida: original.salida,
     autorizadoPor: Session.getActiveUser().getEmail(), autorizadoEl: new Date()
   };
   return { solicitud: solicitud, estadoOriginal: original.estado };
 }
 
 function enviarAutorizada_(solicitud) {
-  Logger.log('✔ Solicitud autorizada fuera de vigencia. Folio ' + solicitud.folio + ' por ' + solicitud.vigencia.autorizadoPor);
+  Logger.log('✔ Solicitud autorizada manualmente. Folio ' + solicitud.folio + ' por ' + solicitud.vigencia.autorizadoPor);
   const payload = construirCorreos_(solicitud);
   aplicarEtapa_(payload);
   // El expediente en OneDrive solo existe si ya se subió esa parte del script.
