@@ -81,6 +81,12 @@ const CONFIG = {
   // de vigencia: si se cambia aquí, cambiarlo también en
   // CONFIG_EMISION.VIGENCIA.DIAS_HABILES_ANTES_SALIDA.
   VIGENCIA_DIAS_HABILES: 3,
+  // Cierre de año: si el viaje inicia el año siguiente, la póliza debe
+  // emitirse y pagarse este año, así que la vigencia no pasa de este día
+  // (deja 72 horas hábiles para emitir antes del 31/12). Del día siguiente
+  // al 31/12, las propuestas con inicio el año siguiente se rechazan.
+  // Mismo valor en CONFIG_EMISION.VIGENCIA.CORTE_FIN_DE_ANIO.
+  CORTE_FIN_DE_ANIO: { DIA: 28, MES: 12 },
   // Posiciones de asegurado que se leen del formulario, y máximo de
   // asegurados elegibles por propuesta (el formato de emisión grupal solo
   // tiene lugar para 5). Se leen todas las posiciones para poder rechazar
@@ -135,7 +141,8 @@ const CONFIG = {
     RECHAZADO_FECHAS: 'RECHAZADO_FECHAS',
     RECHAZADO_EXCESO_ASEGURADOS: 'RECHAZADO_EXCESO_ASEGURADOS',
     RECHAZADO_DESTINO: 'RECHAZADO_DESTINO',
-    RECHAZADO_DURACION: 'RECHAZADO_DURACION'
+    RECHAZADO_DURACION: 'RECHAZADO_DURACION',
+    RECHAZADO_CORTE_ANIO: 'RECHAZADO_CORTE_ANIO'
   },
 
   /**
@@ -566,6 +573,8 @@ function construirDatosSolicitud_(fila, encabezados, valores) {
     estatus = CONFIG.ESTATUS.RECHAZADO_DURACION;
   } else if (paisExcluido) {
     estatus = CONFIG.ESTATUS.RECHAZADO_DESTINO;
+  } else if (pasoCorteFinDeAnio_(hoy, fechaSalida)) {
+    estatus = CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO;
   } else if (diasAnticipacion !== null && diasAnticipacion < CONFIG.DIAS_ANTICIPACION_MINIMA) {
     estatus = CONFIG.ESTATUS.RECHAZADO_TIEMPO;
   } else if (numAsegurados === 0) {
@@ -689,7 +698,24 @@ function sumarDiasHabiles_(fecha, n) {
 function calcularVigencia_(hoy, fechaSalida) {
   const salida = fechaSalida instanceof Date ? fechaSalida : new Date(fechaSalida);
   if (!fechaSalida || isNaN(salida.getTime())) return sumarDiasHabiles_(hoy, CONFIG.VIGENCIA_DIAS_HABILES);
-  return sumarDiasHabiles_(salida, -CONFIG.VIGENCIA_DIAS_HABILES);
+  const vigencia = sumarDiasHabiles_(salida, -CONFIG.VIGENCIA_DIAS_HABILES);
+  const corte = corteFinDeAnio_(hoy, salida);
+  return corte && corte < vigencia ? corte : vigencia;
+}
+
+/**
+ * Cierre de año (CORTE_FIN_DE_ANIO) del año de `hoy`, solo si el viaje
+ * inicia en un año posterior; si no, null.
+ */
+function corteFinDeAnio_(hoy, salida) {
+  if (!(salida instanceof Date) || isNaN(salida.getTime()) || salida.getFullYear() <= hoy.getFullYear()) return null;
+  return new Date(hoy.getFullYear(), CONFIG.CORTE_FIN_DE_ANIO.MES - 1, CONFIG.CORTE_FIN_DE_ANIO.DIA);
+}
+
+/** true si el viaje inicia el año siguiente y ya pasó el cierre de año. */
+function pasoCorteFinDeAnio_(hoy, fechaSalida) {
+  const corte = corteFinDeAnio_(hoy, fechaSalida instanceof Date ? fechaSalida : new Date(fechaSalida));
+  return !!corte && new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) > corte;
 }
 
 /**
@@ -1603,13 +1629,15 @@ function construirCorreoRechazo_(data) {
     motivo = motivoRechazoDestino_(data);
   } else if (data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION) {
     motivo = motivoRechazoDuracion_(data);
+  } else if (data.estatus === CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO) {
+    motivo = motivoRechazoCorteAnio_(data);
   } else {
     motivo = motivoRechazoSinElegibles_(data);
   }
 
   const avisoExcluidos = (data.estatus === CONFIG.ESTATUS.RECHAZADO_SIN_ELEGIBLES ||
     data.estatus === CONFIG.ESTATUS.RECHAZADO_FECHAS || data.estatus === CONFIG.ESTATUS.RECHAZADO_DESTINO ||
-    data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION)
+    data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION || data.estatus === CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO)
     ? ''
     : construirAvisoExcluidos_(data.pasajerosExcluidos);
 
@@ -1632,6 +1660,16 @@ function construirCorreoRechazo_(data) {
     barraPieCorreo_() +
     avisoPrivacidadCorreo_()
   );
+}
+
+function motivoRechazoCorteAnio_(data) {
+  const anioViaje = Number(String(data.fechaInicio || '').slice(6, 10));
+  const anioPropuesta = Number(String(data.fechaEmision || '').slice(6, 10));
+  const corte = ('0' + CONFIG.CORTE_FIN_DE_ANIO.DIA).slice(-2) + '/' + ('0' + CONFIG.CORTE_FIN_DE_ANIO.MES).slice(-2) + '/' + anioPropuesta;
+  return '<p style="margin:0 0 14px 0;">Tu solicitud para el destino <strong>' + escaparHtml_(data.destino) + '</strong> no pudo ser procesada.</p>' +
+    '<p style="margin:0 0 14px 0;">Por políticas de suscripción, las propuestas para viajes que comienzan en <strong>' + anioViaje +
+    '</strong> se reciben a más tardar el <strong>' + corte + '</strong>, ya que la póliza debe emitirse y pagarse en ' + anioPropuesta + '.</p>' +
+    '<p style="margin:0;">Te invitamos a enviar nuevamente tu solicitud a partir de enero de ' + anioViaje + '.</p>';
 }
 
 function motivoRechazoDestino_(data) {

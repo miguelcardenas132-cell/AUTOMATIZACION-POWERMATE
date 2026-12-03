@@ -87,6 +87,8 @@ fs.writeFileSync(path.join(salida, 'correo_aprobado.html'), envolver(__gas.aprob
 const anioSiguiente = new Date(hoy.getFullYear() + 1, 0, 20);
 const aprobadoAnioSiguiente = solicitud(Math.round((anioSiguiente - hoy) / DIA), 14, tres);
 fs.writeFileSync(path.join(salida, 'correo_aprobado_anio_siguiente.html'), envolver(__gas.aprobado(aprobadoAnioSiguiente)));
+// Viaje del año siguiente pedido después del cierre de año (29 a 31 de diciembre).
+rechazos.corte_anio = Object.assign({}, aprobadoAnioSiguiente, { estatus: C.ESTATUS.RECHAZADO_CORTE_ANIO });
 console.log('correo_aprobado_anio_siguiente.html -> ' + aprobadoAnioSiguiente.estatus + ' (salida ' + aprobadoAnioSiguiente.fechaInicio + ')');
 console.log('propuesta_aprobada.html / correo_aprobado.html -> ' + aprobado.estatus);
 Object.keys(rechazos).forEach(function (motivo) {

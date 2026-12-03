@@ -35,6 +35,10 @@ Lleva la firma para clientes (Ext. 5114). Si no capturó correo, no sale y el ex
 La solicitud de emisión se **rechaza sola** si llega después de la **fecha de salida del viaje
 - 72 horas hábiles** (3 días hábiles antes del viaje).
 
+**Cierre de año:** si el viaje inicia el año siguiente al de la propuesta, la emisión se pide a
+más tardar el **28 de diciembre** del año de la propuesta (la póliza se emite y paga ese año).
+Se configura en `CORTE_FIN_DE_ANIO`, igual que en Cotizaciones 2026.
+
 Es la misma fecha que aparece en el PDF como "VIGENCIA HASTA EL …". Días hábiles = lunes a
 viernes, sin descontar festivos.
 

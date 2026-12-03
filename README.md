@@ -62,6 +62,7 @@ convierte el HTML a PDF y envía el correo.
 | Duración máxima | 366 días (pólizas anuales); 366 usa la prima de 365 (fórmula de la hoja). Más días se rechaza | `DURACION_MAXIMA_DIAS` |
 | Destino | Se rechaza si incluye un país excluido o en conflicto (Afganistán, Bielorrusia, Crimea, Zaporizhzhia, Kherson, Donetsk, Luhansk, Irán, Israel, Corea del Norte, Rusia, Siria, Venezuela) | `PAISES_EXCLUIDOS` (también en `proceso-emision/Code.gs`) |
 | Vigencia de la propuesta | Hasta 72 horas hábiles (3 días hábiles) antes de la fecha de salida | `VIGENCIA_DIAS_HABILES` |
+| Cierre de año | Si el viaje inicia el año siguiente, la vigencia no pasa del 28/12 (la póliza se emite y paga este año). Del 29 al 31/12 esas propuestas se rechazan | `CORTE_FIN_DE_ANIO` (también en `proceso-emision/Code.gs`) |
 | Solicitud de emisión | Dentro de la vigencia; fuera de ella se rechaza sola | `CONFIG_EMISION.VIGENCIA` en `proceso-emision/Code.gs` |
 | Primas | Se leen del Sheet (`PrimaMaster`, `PrimaSmart`, `PrimaElite`, `PrimaPremium`); el script no tiene tarifas propias | Fórmulas del Sheet |
 
@@ -77,6 +78,7 @@ El script evalúa las reglas en este orden, y la primera que aplica define el es
 | `RECHAZADO_FECHAS` | La fecha de regreso no es posterior a la de salida | Correo de rechazo |
 | `RECHAZADO_DURACION` | El viaje dura más de 366 días | Correo de rechazo |
 | `RECHAZADO_DESTINO` | El destino incluye un país excluido o en conflicto | Correo de rechazo |
+| `RECHAZADO_CORTE_ANIO` | El viaje inicia el año siguiente y la solicitud llega después del 28/12 | Correo de rechazo |
 | `RECHAZADO_TIEMPO` | Menos de 5 días hábiles antes de la salida | Correo de rechazo |
 | `RECHAZADO_SIN_ELEGIBLES` | Ningún pasajero en el rango de edad | Correo de rechazo |
 | `RECHAZADO_EXCESO_ASEGURADOS` | Más de 5 asegurados elegibles | Correo de rechazo |

@@ -111,6 +111,10 @@ const CONFIG_EMISION = {
   VIGENCIA: {
     ID_HOJA_PROPUESTAS: '',
     DIAS_HABILES_ANTES_SALIDA: 3,
+    // Viaje que inicia el año siguiente a la propuesta: la emisión se pide a
+    // más tardar este día del año de la propuesta (se emite y paga ese año).
+    // Mismo valor que CORTE_FIN_DE_ANIO en Cotizaciones 2026.
+    CORTE_FIN_DE_ANIO: { DIA: 28, MES: 12 },
     // Solo para el texto del correo de rechazo (la regla vive en Cotizaciones 2026).
     DIAS_ANTICIPACION_PROPUESTA: 5,
     COL_MARCA_TEMPORAL: ['Marca temporal', 'Timestamp'],
@@ -448,9 +452,15 @@ function validarVigencia_(solicitud) {
     const salida = fechaDeCelda_(columnaPorTitulo_(fila, V.COL_FECHA_SALIDA, -1));
     if (!salida) return sinValidar('no se pudo leer la fecha de salida del folio ' + solicitud.folio);
 
-    const vence = sumarDiasHabiles_(salida, -V.DIAS_HABILES_ANTES_SALIDA);
     const hoy = soloFecha_(solicitud.fecha || new Date());
-    return { estado: hoy > vence ? 'VENCIDA' : 'VIGENTE', envio: envio, salida: salida, vence: vence };
+    let vence = sumarDiasHabiles_(salida, -V.DIAS_HABILES_ANTES_SALIDA);
+    // Cierre de año: viaje del año siguiente -> a más tardar el corte del año de la propuesta.
+    const anioPropuesta = (envio || hoy).getFullYear();
+    const corte = salida.getFullYear() > anioPropuesta
+      ? new Date(anioPropuesta, V.CORTE_FIN_DE_ANIO.MES - 1, V.CORTE_FIN_DE_ANIO.DIA) : null;
+    const porCorte = !!corte && corte < vence;
+    if (porCorte) vence = corte;
+    return { estado: hoy > vence ? 'VENCIDA' : 'VIGENTE', envio: envio, salida: salida, vence: vence, porCorte: porCorte };
   } catch (error) {
     return sinValidar('error al leer la hoja de propuestas: ' + error.message);
   }
@@ -535,9 +545,13 @@ function construirRechazoVigencia_(solicitud) {
   Logger.log('⛔ Solicitud rechazada por vigencia. Folio ' + solicitud.folio + ', venció el ' + fechaTexto_(v.vence));
   return construirRechazo_(solicitud, 'RECHAZO_VIGENCIA', 'Propuesta fuera de vigencia',
     'no fue posible procesarla porque la propuesta está fuera de vigencia',
-    'La propuesta era válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>. La solicitud de emisión debe ' +
-      'enviarse a más tardar <strong>' + (V.DIAS_HABILES_ANTES_SALIDA * 24) + ' horas hábiles antes</strong> del inicio ' +
-      'del viaje (' + fechaTexto_(v.salida) + ').');
+    v.porCorte
+      ? 'La propuesta era válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>. Como el viaje comienza en ' +
+        '<strong>' + v.salida.getFullYear() + '</strong>, por políticas de suscripción la póliza debía emitirse y pagarse en ' +
+        v.vence.getFullYear() + ', por lo que la solicitud de emisión debía enviarse a más tardar el ' + fechaTexto_(v.vence) + '.'
+      : 'La propuesta era válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>. La solicitud de emisión debe ' +
+        'enviarse a más tardar <strong>' + (V.DIAS_HABILES_ANTES_SALIDA * 24) + ' horas hábiles antes</strong> del inicio ' +
+        'del viaje (' + fechaTexto_(v.salida) + ').');
 }
 
 /** Destino fuera de la territorialidad: mismo tipo de correo que el rechazo por vigencia. */
