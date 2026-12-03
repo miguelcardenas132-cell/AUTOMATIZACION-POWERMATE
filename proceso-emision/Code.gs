@@ -97,11 +97,11 @@ const CONFIG_EMISION = {
 
   /**
    * VIGENCIA de la propuesta. La solicitud de emisión se rechaza sola si
-   * llega después del envío de la propuesta + DIAS_HABILES_DESDE_ENVIO
-   * (72 horas hábiles). Días hábiles = lunes a viernes (sin festivos), igual
-   * que el PDF.
+   * llega después de la fecha de salida del viaje - DIAS_HABILES_ANTES_SALIDA
+   * (72 horas hábiles antes del viaje). Días hábiles = lunes a viernes (sin
+   * festivos), igual que el PDF.
    *
-   * La fecha de envío (y la de salida, solo informativa) se leen de la HOJA DE RESPUESTAS DE
+   * La fecha de salida (y la de envío, solo informativa) se leen de la HOJA DE RESPUESTAS DE
    * PROPUESTAS (la del proyecto Cotizaciones 2026), buscando el folio; así no
    * dependen de lo que se capture en este formulario. ID_HOJA_PROPUESTAS es
    * lo que va entre /d/ y /edit en la URL de esa hoja. Si está vacío, o el
@@ -110,7 +110,7 @@ const CONFIG_EMISION = {
    */
   VIGENCIA: {
     ID_HOJA_PROPUESTAS: '',
-    DIAS_HABILES_DESDE_ENVIO: 3,
+    DIAS_HABILES_ANTES_SALIDA: 3,
     // Solo para el texto del correo de rechazo (la regla vive en Cotizaciones 2026).
     DIAS_ANTICIPACION_PROPUESTA: 5,
     COL_MARCA_TEMPORAL: ['Marca temporal', 'Timestamp'],
@@ -444,11 +444,11 @@ function validarVigencia_(solicitud) {
     const fila = buscarFilaPropuesta_(SpreadsheetApp.openById(V.ID_HOJA_PROPUESTAS), solicitud.folio);
     if (!fila) return sinValidar('el folio ' + solicitud.folio + ' no aparece en la hoja de propuestas');
 
-    const envio = fechaDeCelda_(columnaPorTitulo_(fila, V.COL_MARCA_TEMPORAL, 0));
-    const salida = fechaDeCelda_(columnaPorTitulo_(fila, V.COL_FECHA_SALIDA, -1)); // solo informativa
-    if (!envio) return sinValidar('no se pudo leer la fecha de envío del folio ' + solicitud.folio);
+    const envio = fechaDeCelda_(columnaPorTitulo_(fila, V.COL_MARCA_TEMPORAL, 0)); // solo informativa
+    const salida = fechaDeCelda_(columnaPorTitulo_(fila, V.COL_FECHA_SALIDA, -1));
+    if (!salida) return sinValidar('no se pudo leer la fecha de salida del folio ' + solicitud.folio);
 
-    const vence = sumarDiasHabiles_(envio, V.DIAS_HABILES_DESDE_ENVIO);
+    const vence = sumarDiasHabiles_(salida, -V.DIAS_HABILES_ANTES_SALIDA);
     const hoy = soloFecha_(solicitud.fecha || new Date());
     return { estado: hoy > vence ? 'VENCIDA' : 'VIGENTE', envio: envio, salida: salida, vence: vence };
   } catch (error) {
@@ -536,8 +536,8 @@ function construirRechazoVigencia_(solicitud) {
   return construirRechazo_(solicitud, 'RECHAZO_VIGENCIA', 'Propuesta fuera de vigencia',
     'no fue posible procesarla porque la propuesta está fuera de vigencia',
     'La propuesta era válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>. La solicitud de emisión debe ' +
-      'enviarse dentro de las <strong>' + (V.DIAS_HABILES_DESDE_ENVIO * 24) + ' horas hábiles</strong> siguientes al envío ' +
-      'de la propuesta (' + fechaTexto_(v.envio) + ').');
+      'enviarse a más tardar <strong>' + (V.DIAS_HABILES_ANTES_SALIDA * 24) + ' horas hábiles antes</strong> del inicio ' +
+      'del viaje (' + fechaTexto_(v.salida) + ').');
 }
 
 /** Destino fuera de la territorialidad: mismo tipo de correo que el rechazo por vigencia. */

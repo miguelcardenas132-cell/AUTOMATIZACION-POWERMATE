@@ -16,7 +16,7 @@
  *      mínima (5 días hábiles) y el máximo de 5 asegurados.
  *   4) Si procede, se genera el HTML de la propuesta (1 página, tamaño carta)
  *      y se guarda en Drive con codificación UTF-8 explícita. La vigencia es
- *      la fecha de envío + 3 días hábiles (72 horas hábiles).
+ *      la fecha de salida - 3 días hábiles (72 horas hábiles antes del viaje).
  *   5) Se construye el cuerpo HTML del correo (aprobación o rechazo).
  *   6) Se dispara el webhook a Power Automate, que adjunta el PDF de la
  *      propuesta y envía el correo.
@@ -75,10 +75,11 @@ const CONFIG = {
   // cumple EDAD_MAXIMA años y EDAD_MESES_ADICIONALES meses (inclusive).
   EDAD_MESES_ADICIONALES: 11,
   DIAS_ANTICIPACION_MINIMA: 5,
-  // Vigencia de la propuesta: la fecha de envío + VIGENCIA_DIAS_HABILES (72
-  // horas hábiles). El script del formulario de emisión usa el mismo valor
-  // para rechazar solicitudes fuera de vigencia: si se cambia aquí,
-  // cambiarlo también en CONFIG_EMISION.VIGENCIA.DIAS_HABILES_DESDE_ENVIO.
+  // Vigencia de la propuesta: hasta VIGENCIA_DIAS_HABILES días hábiles antes
+  // de la fecha de salida (72 horas hábiles antes del viaje). El script del
+  // formulario de emisión usa el mismo valor para rechazar solicitudes fuera
+  // de vigencia: si se cambia aquí, cambiarlo también en
+  // CONFIG_EMISION.VIGENCIA.DIAS_HABILES_ANTES_SALIDA.
   VIGENCIA_DIAS_HABILES: 3,
   // Posiciones de asegurado que se leen del formulario, y máximo de
   // asegurados elegibles por propuesta (el formato de emisión grupal solo
@@ -550,7 +551,7 @@ function construirDatosSolicitud_(fila, encabezados, valores) {
   }
   const numAsegurados = asegurados.length;
 
-  const vigenciaDate = calcularVigencia_(hoy);
+  const vigenciaDate = calcularVigencia_(hoy, fechaSalida);
 
   // --- Estatus ---
   // Las fechas invertidas se evalúan primero: si la fecha de regreso es
@@ -680,9 +681,15 @@ function sumarDiasHabiles_(fecha, n) {
   return resultado;
 }
 
-/** Vigencia de la propuesta: fecha de envío + VIGENCIA_DIAS_HABILES. */
-function calcularVigencia_(hoy) {
-  return sumarDiasHabiles_(hoy, CONFIG.VIGENCIA_DIAS_HABILES);
+/**
+ * Vigencia de la propuesta: fecha de salida - VIGENCIA_DIAS_HABILES (72
+ * horas hábiles antes del viaje). Si la fecha de salida no se entiende (la
+ * solicitud se rechaza por fechas de todos modos), hoy + VIGENCIA_DIAS_HABILES.
+ */
+function calcularVigencia_(hoy, fechaSalida) {
+  const salida = fechaSalida instanceof Date ? fechaSalida : new Date(fechaSalida);
+  if (!fechaSalida || isNaN(salida.getTime())) return sumarDiasHabiles_(hoy, CONFIG.VIGENCIA_DIAS_HABILES);
+  return sumarDiasHabiles_(salida, -CONFIG.VIGENCIA_DIAS_HABILES);
 }
 
 /**
@@ -1092,8 +1099,8 @@ function bloquePasos_(data) {
             qrDataUri_(construirUrlEmision_(data)) + '"></a></td>' +
         '</tr></table>', false) + '\n' +
     '</tr>\n</table>\n' +
-    '<div class="nota-72">Tienes ' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' hrs hábiles para solicitar tu emisión ' +
-      'a partir de que recibes esta propuesta.</div>\n' +
+    '<div class="nota-72">Solicita tu emisión a más tardar el ' + escaparHtml_(data.vigenciaCotizacion) +
+      ' (' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' hrs hábiles antes de tu viaje).</div>\n' +
     '<table class="tarjetas" role="presentation">\n' +
     '<colgroup><col><col style="width:10px"><col></colgroup>\n<tr>\n' +
     '<td class="tarjeta">' +
@@ -1542,8 +1549,8 @@ function construirCorreoAprobado_(data) {
         '<ul style="margin:0;padding-left:20px;">' +
           cambioAnio +
           '<li style="margin-bottom:4px;">Verifica que la información de los asegurados y del contratante sea correcta.</li>' +
-          '<li style="margin-bottom:4px;">Tendrás hasta un máximo de <strong>' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' horas hábiles</strong> ' +
-            'para solicitar tu emisión después de recibir la cotización.</li>' +
+          '<li style="margin-bottom:4px;">Tendrás hasta el <strong>' + escaparHtml_(data.vigenciaCotizacion) + '</strong> ' +
+            'para solicitar tu emisión (' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' horas hábiles antes del inicio de tu viaje).</li>' +
           '<li style="margin-bottom:4px;">Errores u omisiones una vez emitida tu póliza toman de <strong>3 a 5 días hábiles</strong> en ser atendidos.</li>' +
           '<li>Cualquier cambio en los días de viaje requiere una re-cotización.</li>' +
         '</ul>') +

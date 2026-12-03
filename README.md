@@ -61,7 +61,7 @@ convierte el HTML a PDF y envía el correo.
 | Máximo de asegurados | 5 por propuesta (cupo del formato grupal) | `MAX_ASEGURADOS` |
 | Duración máxima | 366 días (pólizas anuales); 366 usa la prima de 365 (fórmula de la hoja). Más días se rechaza | `DURACION_MAXIMA_DIAS` |
 | Destino | Se rechaza si incluye un país excluido o en conflicto (Afganistán, Bielorrusia, Crimea, Zaporizhzhia, Kherson, Donetsk, Luhansk, Irán, Israel, Corea del Norte, Rusia, Siria, Venezuela) | `PAISES_EXCLUIDOS` (también en `proceso-emision/Code.gs`) |
-| Vigencia de la propuesta | Envío + 72 horas hábiles (3 días hábiles) | `VIGENCIA_DIAS_HABILES` |
+| Vigencia de la propuesta | Hasta 72 horas hábiles (3 días hábiles) antes de la fecha de salida | `VIGENCIA_DIAS_HABILES` |
 | Solicitud de emisión | Dentro de la vigencia; fuera de ella se rechaza sola | `CONFIG_EMISION.VIGENCIA` en `proceso-emision/Code.gs` |
 | Primas | Se leen del Sheet (`PrimaMaster`, `PrimaSmart`, `PrimaElite`, `PrimaPremium`); el script no tiene tarifas propias | Fórmulas del Sheet |
 
