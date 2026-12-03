@@ -86,6 +86,10 @@ const CONFIG = {
   // una solicitud con más de 5 en vez de cortarla en silencio.
   COLUMNAS_ASEGURADOS: 10,
   MAX_ASEGURADOS: 5,
+  // Las pólizas son anuales: duración máxima del viaje (días naturales,
+  // contando salida y regreso). 366 se cotiza con la prima de 365 (eso lo
+  // hace la fórmula de primas de la hoja).
+  DURACION_MAXIMA_DIAS: 366,
 
   // Formulario de propuestas. El QR de "nueva propuesta" del PDF se genera
   // aquí mismo (QR_GENERADOR.gs) con esta URL, sin depender de me-qr.com.
@@ -129,7 +133,8 @@ const CONFIG = {
     RECHAZADO_SIN_ELEGIBLES: 'RECHAZADO_SIN_ELEGIBLES',
     RECHAZADO_FECHAS: 'RECHAZADO_FECHAS',
     RECHAZADO_EXCESO_ASEGURADOS: 'RECHAZADO_EXCESO_ASEGURADOS',
-    RECHAZADO_DESTINO: 'RECHAZADO_DESTINO'
+    RECHAZADO_DESTINO: 'RECHAZADO_DESTINO',
+    RECHAZADO_DURACION: 'RECHAZADO_DURACION'
   },
 
   /**
@@ -350,6 +355,14 @@ function sinCorreoSolicitante_(encabezados, valores) {
  * ni adjunto: solo el correo formal con el motivo.
  */
 function procesarSolicitud_(data) {
+  // Candado: nunca mandar una propuesta con primas en 0 (pasa si la tabla de
+  // tarifas de la hoja no tiene los días del viaje). La fila queda en ERROR
+  // y no sale ningún correo; se revisa la fórmula de primas de la hoja.
+  if (data.estatus === CONFIG.ESTATUS.APROBADO &&
+      [data.totalMaster, data.totalSmart, data.totalElite, data.totalPremium].some((t) => !(t > 0))) {
+    throw new Error('Prima en 0 para ' + data.duracionDias + ' días: la tabla de tarifas de la hoja no tiene esa duración. ' +
+      'No se envió la propuesta; revisa las columnas de prima.');
+  }
   asignarFolioUnico_(data);
 
   if (data.estatus !== CONFIG.ESTATUS.APROBADO) {
@@ -548,6 +561,8 @@ function construirDatosSolicitud_(fila, encabezados, valores) {
   const paisExcluido = paisExcluido_(valorOpcional_(encabezados, valores, CONFIG.COL_DESTINO));
   if (duracionDias <= 0) {
     estatus = CONFIG.ESTATUS.RECHAZADO_FECHAS;
+  } else if (duracionDias > CONFIG.DURACION_MAXIMA_DIAS) {
+    estatus = CONFIG.ESTATUS.RECHAZADO_DURACION;
   } else if (paisExcluido) {
     estatus = CONFIG.ESTATUS.RECHAZADO_DESTINO;
   } else if (diasAnticipacion !== null && diasAnticipacion < CONFIG.DIAS_ANTICIPACION_MINIMA) {
@@ -1579,12 +1594,15 @@ function construirCorreoRechazo_(data) {
     motivo = motivoRechazoExcesoAsegurados_(data);
   } else if (data.estatus === CONFIG.ESTATUS.RECHAZADO_DESTINO) {
     motivo = motivoRechazoDestino_(data);
+  } else if (data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION) {
+    motivo = motivoRechazoDuracion_(data);
   } else {
     motivo = motivoRechazoSinElegibles_(data);
   }
 
   const avisoExcluidos = (data.estatus === CONFIG.ESTATUS.RECHAZADO_SIN_ELEGIBLES ||
-    data.estatus === CONFIG.ESTATUS.RECHAZADO_FECHAS || data.estatus === CONFIG.ESTATUS.RECHAZADO_DESTINO)
+    data.estatus === CONFIG.ESTATUS.RECHAZADO_FECHAS || data.estatus === CONFIG.ESTATUS.RECHAZADO_DESTINO ||
+    data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION)
     ? ''
     : construirAvisoExcluidos_(data.pasajerosExcluidos);
 
@@ -1665,6 +1683,15 @@ function motivoRechazoExcesoAsegurados_(data) {
  * es anterior o igual a la fecha de salida). Por políticas de Seguro de
  * Viaje, las fechas deben ser coherentes para poder cotizar.
  */
+function motivoRechazoDuracion_(data) {
+  return '<p style="margin:0 0 14px 0;">Tu solicitud para el destino <strong>' + escaparHtml_(data.destino) + '</strong>, ' +
+    'del <strong>' + escaparHtml_(data.fechaInicio) + '</strong> al <strong>' + escaparHtml_(data.fechaFin) + '</strong> ' +
+    '(<strong>' + data.duracionDias + ' días</strong>), no pudo ser procesada.</p>' +
+    '<p style="margin:0 0 14px 0;">Las pólizas del Seguro de Viaje SENIOR +79 son <strong>anuales</strong>: la duración ' +
+    'máxima del viaje es de <strong>' + CONFIG.DURACION_MAXIMA_DIAS + ' días</strong>, contando el día de salida y el de regreso.</p>' +
+    '<p style="margin:0;">Te invitamos a ajustar las fechas y enviar nuevamente tu solicitud.</p>';
+}
+
 function motivoRechazoFechas_(data) {
   return '<p style="margin:0 0 14px 0;">Tu solicitud para el destino <strong>' + escaparHtml_(data.destino) + '</strong> ' +
     'no pudo ser procesada porque la <strong>fecha de regreso (' + escaparHtml_(data.fechaFin) + ')</strong> ' +

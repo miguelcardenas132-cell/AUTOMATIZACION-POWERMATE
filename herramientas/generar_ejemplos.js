@@ -76,7 +76,8 @@ const rechazos = {
   tiempo: solicitud(2, 10, tres),
   sin_elegibles: solicitud(20, 10, [['Pasajero Excluido', 65], ['Otro Excluido', 71]]),
   exceso_asegurados: solicitud(20, 10, seis),
-  destino: solicitud(20, 10, tres, 'Rusia y Finlandia')
+  destino: solicitud(20, 10, tres, 'Rusia y Finlandia'),
+  duracion: solicitud(20, 366, tres)
 };
 
 fs.mkdirSync(salida, { recursive: true });
