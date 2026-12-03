@@ -84,7 +84,7 @@ const CONFIG_EMISION = {
    * con el "Costo en USD" del plan elegido.
    */
   EXPEDIENTE: {
-    ACTIVO: true,
+    ACTIVO: false, // EN PAUSA: cambiar a true cuando se suba la parte del flujo y la plantilla de Excel
     CARPETA_BASE: '/SEGURO DE VIAJE/EMISIONES',
     PLANTILLA_PRIMAS: 'CALCULO_DE_PRIMA_MASTER_79.xlsx',
     CELDA_PRIMA: 'N13'
@@ -766,7 +766,11 @@ function correoSeguroViaje_(solicitud, d, slip) {
     ? cajaFolio_(solicitud.folio)
     : '<div style="padding:8px 12px;margin-bottom:10px;">⚠️ No se pudo leer el folio de la propuesta adjunta; revisar el PDF.</div>';
   const v = solicitud.vigencia || { estado: 'SIN_VALIDAR', motivo: 'no se revisó' };
-  const vigencia = v.estado === 'VIGENTE'
+  const vigencia = v.estado === 'AUTORIZADA'
+    ? '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:8px 12px;margin-bottom:10px;color:#7a5b00;">' +
+      '✔ <strong>Emisión autorizada manualmente fuera de vigencia</strong>' + (v.vence ? ' (la propuesta vencía el ' + fechaTexto_(v.vence) + ')' : '') +
+      (v.autorizadoPor ? ' por ' + escapar_(v.autorizadoPor) : '') + ' el ' + fechaTexto_(v.autorizadoEl) + '.</div>'
+    : v.estado === 'VIGENTE'
     ? '<div style="padding:0 12px 10px 12px;color:' + COLORES_EMISION.VERDE + ';">✔ Propuesta vigente hasta el <strong>' +
       fechaTexto_(v.vence) + '</strong> (enviada el ' + fechaTexto_(v.envio) +
       (v.salida ? ', salida el ' + fechaTexto_(v.salida) : '') + ').</div>'
@@ -1191,6 +1195,110 @@ function enviarAPowerAutomate_(payload) {
   if (respuesta.getResponseCode() >= 300) {
     throw new Error('Power Automate respondió ' + respuesta.getResponseCode() + ': ' + respuesta.getContentText());
   }
+}
+
+// ============================================================================
+// 5b. AUTORIZAR UNA SOLICITUD RECHAZADA POR VIGENCIA
+// ============================================================================
+
+/**
+ * Menú "Seguro de Viaje" en el editor del formulario (se crea solo al abrir
+ * el formulario). Si en tu versión de Forms no aparece, está en el ícono de
+ * pieza de rompecabezas; si tampoco, usa autorizarFolioDesdeEditor().
+ */
+function onOpen() {
+  FormApp.getUi().createMenu('Seguro de Viaje')
+    .addItem('Autorizar solicitud rechazada por vigencia', 'autorizarSolicitudVencida')
+    .addToUi();
+}
+
+/** Botón del menú: pide el folio, muestra el resumen y procesa al confirmar. */
+function autorizarSolicitudVencida() {
+  const ui = FormApp.getUi();
+  const r = ui.prompt('Autorizar solicitud rechazada por vigencia',
+    'Pega el folio de la propuesta (viene en el asunto del correo de rechazo):', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const folio = (r.getResponseText().match(/SEGURO_VIAJE_\S+|COT-\S+/) || [r.getResponseText().trim()])[0];
+  if (!folio) return;
+
+  const res = buscarRespuestaPorFolio_(folio);
+  if (!res) {
+    ui.alert('No encontré ninguna solicitud de emisión con el folio ' + folio + '.');
+    return;
+  }
+  const previa = prepararAutorizacion_(res);
+  if (previa.error) {
+    ui.alert(previa.error);
+    return;
+  }
+  const d = datosContratante_(previa.solicitud);
+  const aviso = previa.estadoOriginal === 'VENCIDA'
+    ? 'La propuesta vencía el ' + fechaTexto_(previa.solicitud.vigencia.vence) + '.'
+    : '⚠️ Esta solicitud NO fue rechazada por vigencia (' + previa.estadoOriginal + '): probablemente ya se procesó normal y se volverían a mandar los correos.';
+  const ok = ui.alert('Confirmar autorización',
+    'Folio: ' + folio + '\nContratante: ' + d.contratante + '\nCorreo: ' + (d.correo || 'sin correo') +
+    '\nSolicitud recibida: ' + Utilities.formatDate(res.getTimestamp(), 'America/Mexico_City', 'dd/MM/yyyy HH:mm') +
+    '\n\n' + aviso + '\n\nSe enviarán TCI, TCC, el correo a Seguro de Viaje con SLIP y la confirmación al cliente. ¿Continuar?',
+    ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  enviarAutorizada_(previa.solicitud);
+  ui.alert('Listo: la solicitud ' + folio + ' se envió como autorizada.');
+}
+
+/**
+ * Respaldo si el menú no aparece: escribe el folio entre las comillas,
+ * guarda y ejecuta esta función desde el editor (no pide confirmación).
+ */
+function autorizarFolioDesdeEditor() {
+  const FOLIO = '';
+  if (!FOLIO) throw new Error('Escribe el folio en la línea const FOLIO = \'\'; y vuelve a ejecutar.');
+  const res = buscarRespuestaPorFolio_(FOLIO);
+  if (!res) throw new Error('No encontré ninguna solicitud de emisión con el folio ' + FOLIO);
+  const previa = prepararAutorizacion_(res);
+  if (previa.error) throw new Error(previa.error);
+  if (previa.estadoOriginal !== 'VENCIDA') Logger.log('⚠️ Esta solicitud no estaba rechazada por vigencia (' + previa.estadoOriginal + '); se envía de nuevo.');
+  enviarAutorizada_(previa.solicitud);
+  Logger.log('✅ Solicitud ' + FOLIO + ' enviada como autorizada.');
+}
+
+/** Respuesta más reciente del formulario cuyo folio coincide (sin leer los archivos). */
+function buscarRespuestaPorFolio_(folio) {
+  const titulos = CONFIG_EMISION.PREGUNTAS.FOLIO.map(normalizar_);
+  const respuestas = FormApp.getActiveForm().getResponses();
+  for (let i = respuestas.length - 1; i >= 0; i--) {
+    const items = respuestas[i].getItemResponses();
+    for (let j = 0; j < items.length; j++) {
+      if (items[j].getItem().getType() === FormApp.ItemType.FILE_UPLOAD) continue;
+      const texto = String(items[j].getResponse() || '');
+      if (titulos.indexOf(normalizar_(items[j].getItem().getTitle())) !== -1 && texto.trim() === folio) return respuestas[i];
+    }
+  }
+  return null;
+}
+
+/** Arma la solicitud tal como el trigger, pero marcada como AUTORIZADA. */
+function prepararAutorizacion_(respuesta) {
+  const solicitud = leerRespuestas_(respuesta.getItemResponses());
+  solicitud.fecha = respuesta.getTimestamp();
+  solicitud.paisExcluido = paisExcluido_(valorPregunta_(solicitud, 'Destino'));
+  if (solicitud.paisExcluido) {
+    return { error: 'No se puede autorizar: el destino incluye ' + solicitud.paisExcluido + ', que está fuera de cobertura.' };
+  }
+  const original = validarVigencia_(solicitud);
+  solicitud.vigencia = {
+    estado: 'AUTORIZADA', vence: original.vence, envio: original.envio, salida: original.salida,
+    autorizadoPor: Session.getActiveUser().getEmail(), autorizadoEl: new Date()
+  };
+  return { solicitud: solicitud, estadoOriginal: original.estado };
+}
+
+function enviarAutorizada_(solicitud) {
+  Logger.log('✔ Solicitud autorizada fuera de vigencia. Folio ' + solicitud.folio + ' por ' + solicitud.vigencia.autorizadoPor);
+  const payload = construirCorreos_(solicitud);
+  aplicarEtapa_(payload);
+  // El expediente en OneDrive solo existe si ya se subió esa parte del script.
+  if (typeof agregarExpediente_ === 'function') agregarExpediente_(payload, solicitud);
+  enviarAPowerAutomate_(payload);
 }
 
 // ============================================================================

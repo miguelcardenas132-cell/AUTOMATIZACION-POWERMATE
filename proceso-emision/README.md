@@ -55,6 +55,21 @@ viernes, sin descontar festivos.
 - Los días se configuran en `CONFIG_EMISION.VIGENCIA.DIAS_HABILES_ANTES_SALIDA` y en
   `VIGENCIA_DIAS_HABILES` del proyecto Cotizaciones 2026. Si se cambia uno, cambiar el otro.
 
+### Autorizar una solicitud rechazada por vigencia
+
+Si una solicitud se rechazó por vigencia y se decide aceptarla, en el **editor del formulario**
+de emisión aparece el menú **Seguro de Viaje → Autorizar solicitud rechazada por vigencia**
+(si no se ve, está en el ícono de rompecabezas).
+
+1. Pega el folio (viene en el asunto del correo de rechazo).
+2. Revisa el resumen (contratante, correo, fecha en que vencía) y confirma.
+3. Salen TCI, TCC, el correo a Seguro de Viaje con SLIP y la confirmación al cliente, con la
+   fecha original de la solicitud. El correo a Seguro de Viaje lleva un aviso naranja: *Emisión
+   autorizada manualmente fuera de vigencia*, con quién la autorizó y cuándo.
+
+No autoriza destinos excluidos. Si el folio no estaba rechazado (ya se procesó), lo advierte antes
+de reenviar. Respaldo sin menú: `autorizarFolioDesdeEditor()` con el folio escrito en la función.
+
 ### Destino excluido
 
 Si la respuesta *Destino* incluye un país de `CONFIG_EMISION.PAISES_EXCLUIDOS` (misma lista que
