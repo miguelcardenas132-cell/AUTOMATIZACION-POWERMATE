@@ -62,6 +62,7 @@ convierte el HTML a PDF y envía el correo.
 | Duración máxima | 366 días (pólizas anuales); 366 usa la prima de 365 (fórmula de la hoja). Más días se rechaza | `DURACION_MAXIMA_DIAS` |
 | Destino | Se rechaza si incluye un país excluido o en conflicto (Afganistán, Bielorrusia, Crimea, Zaporizhzhia, Kherson, Donetsk, Luhansk, Irán, Israel, Corea del Norte, Rusia, Siria, Venezuela) | `PAISES_EXCLUIDOS` (también en `proceso-emision/Code.gs`) |
 | Vigencia de la propuesta | Hasta 72 horas hábiles (3 días hábiles) antes de la fecha de salida | `VIGENCIA_DIAS_HABILES` |
+| Excepción temporal | Hasta el 31/12/2026: anticipación mínima de 3 días hábiles y vigencia hasta 48 horas hábiles antes del viaje. Desde el 1/01/2027 vuelven solos 5 días y 72 horas | `EXCEPCION_TEMPORAL` (también en `proceso-emision/Code.gs`) |
 | Cierre de año | Si el viaje inicia el año siguiente, la vigencia no pasa del 28/12 (la póliza se emite y paga este año). Del 29 al 31/12 esas propuestas se rechazan | `CORTE_FIN_DE_ANIO` (también en `proceso-emision/Code.gs`) |
 | Solicitud de emisión | Dentro de la vigencia; fuera de ella se rechaza sola | `CONFIG_EMISION.VIGENCIA` en `proceso-emision/Code.gs` |
 | Primas | Se leen del Sheet (`PrimaMaster`, `PrimaSmart`, `PrimaElite`, `PrimaPremium`); el script no tiene tarifas propias | Fórmulas del Sheet |

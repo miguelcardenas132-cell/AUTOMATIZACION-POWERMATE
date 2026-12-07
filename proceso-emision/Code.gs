@@ -117,6 +117,11 @@ const CONFIG_EMISION = {
     CORTE_FIN_DE_ANIO: { DIA: 28, MES: 12 },
     // Solo para el texto del correo de rechazo (la regla vive en Cotizaciones 2026).
     DIAS_ANTICIPACION_PROPUESTA: 5,
+    // Excepción temporal: propuestas ENVIADAS hasta HASTA (inclusive) valen
+    // hasta DIAS_HABILES_ANTES_SALIDA días antes del viaje (48 hrs), y el
+    // correo de rechazo menciona DIAS_ANTICIPACION_PROPUESTA. HASTA: '' la
+    // quita. Mismo valor que EXCEPCION_TEMPORAL en Cotizaciones 2026.
+    EXCEPCION_TEMPORAL: { HASTA: '2026-12-31', DIAS_HABILES_ANTES_SALIDA: 2, DIAS_ANTICIPACION_PROPUESTA: 3 },
     COL_MARCA_TEMPORAL: ['Marca temporal', 'Timestamp'],
     COL_FECHA_SALIDA: ['Fecha de Salida']
   },
@@ -453,14 +458,15 @@ function validarVigencia_(solicitud) {
     if (!salida) return sinValidar('no se pudo leer la fecha de salida del folio ' + solicitud.folio);
 
     const hoy = soloFecha_(solicitud.fecha || new Date());
-    let vence = sumarDiasHabiles_(salida, -V.DIAS_HABILES_ANTES_SALIDA);
+    const dias = reglaVigencia_(envio || hoy, 'DIAS_HABILES_ANTES_SALIDA');
+    let vence = sumarDiasHabiles_(salida, -dias);
     // Cierre de año: viaje del año siguiente -> a más tardar el corte del año de la propuesta.
     const anioPropuesta = (envio || hoy).getFullYear();
     const corte = salida.getFullYear() > anioPropuesta
       ? new Date(anioPropuesta, V.CORTE_FIN_DE_ANIO.MES - 1, V.CORTE_FIN_DE_ANIO.DIA) : null;
     const porCorte = !!corte && corte < vence;
     if (porCorte) vence = corte;
-    return { estado: hoy > vence ? 'VENCIDA' : 'VIGENTE', envio: envio, salida: salida, vence: vence, porCorte: porCorte };
+    return { estado: hoy > vence ? 'VENCIDA' : 'VIGENTE', envio: envio, salida: salida, vence: vence, porCorte: porCorte, dias: dias };
   } catch (error) {
     return sinValidar('error al leer la hoja de propuestas: ' + error.message);
   }
@@ -508,6 +514,19 @@ function fechaDeCelda_(valor) {
   return null;
 }
 
+/**
+ * Valor de CONFIG_EMISION.VIGENCIA[clave], o el de EXCEPCION_TEMPORAL si
+ * `fecha` cae dentro de la excepción (fecha <= HASTA).
+ */
+function reglaVigencia_(fecha, clave) {
+  const V = CONFIG_EMISION.VIGENCIA;
+  const E = V.EXCEPCION_TEMPORAL || {};
+  const hasta = String(E.HASTA || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (hasta && E[clave] !== undefined &&
+      soloFecha_(fecha) <= new Date(Number(hasta[1]), Number(hasta[2]) - 1, Number(hasta[3]))) return E[clave];
+  return V[clave];
+}
+
 function soloFecha_(fecha) {
   return new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate());
 }
@@ -550,7 +569,7 @@ function construirRechazoVigencia_(solicitud) {
         '<strong>' + v.salida.getFullYear() + '</strong>, por políticas de suscripción la póliza debía emitirse y pagarse en ' +
         v.vence.getFullYear() + ', por lo que la solicitud de emisión debía enviarse a más tardar el ' + fechaTexto_(v.vence) + '.'
       : 'La propuesta era válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>. La solicitud de emisión debe ' +
-        'enviarse a más tardar <strong>' + (V.DIAS_HABILES_ANTES_SALIDA * 24) + ' horas hábiles antes</strong> del inicio ' +
+        'enviarse a más tardar <strong>' + ((v.dias || V.DIAS_HABILES_ANTES_SALIDA) * 24) + ' horas hábiles antes</strong> del inicio ' +
         'del viaje (' + fechaTexto_(v.salida) + ').');
 }
 
@@ -608,7 +627,7 @@ function correoRechazo_(solicitud, d, motivoCorto, detalleHtml) {
       ', pero <strong>' + motivoCorto + '</strong>.') +
     p(detalleHtml) +
     p('Para continuar, solicita una nueva propuesta. Recuerda que las propuestas se piden con al menos ' +
-      V.DIAS_ANTICIPACION_PROPUESTA + ' días hábiles de anticipación a la salida.', 8) +
+      reglaVigencia_(new Date(), 'DIAS_ANTICIPACION_PROPUESTA') + ' días hábiles de anticipación a la salida.', 8) +
     boton +
     p('Saludos.', 0) + p('&nbsp;', 0) + p('&nbsp;', 0) +
     firmaTexto_(true) + pieFecha_(solicitud.fecha) +

@@ -81,6 +81,12 @@ const CONFIG = {
   // de vigencia: si se cambia aquí, cambiarlo también en
   // CONFIG_EMISION.VIGENCIA.DIAS_HABILES_ANTES_SALIDA.
   VIGENCIA_DIAS_HABILES: 3,
+  // Excepción temporal (presupuesto de cierre de año): hasta la fecha HASTA
+  // (inclusive) se usan estos valores en lugar de DIAS_ANTICIPACION_MINIMA y
+  // VIGENCIA_DIAS_HABILES. Al día siguiente vuelven solos los normales.
+  // Para quitarla antes, pon HASTA: ''. Mismo valor en
+  // CONFIG_EMISION.VIGENCIA.EXCEPCION_TEMPORAL del formulario de emisión.
+  EXCEPCION_TEMPORAL: { HASTA: '2026-12-31', DIAS_ANTICIPACION_MINIMA: 3, VIGENCIA_DIAS_HABILES: 2 },
   // Cierre de año: si el viaje inicia el año siguiente, la póliza debe
   // emitirse y pagarse este año, así que la vigencia no pasa de este día
   // (deja 72 horas hábiles para emitir antes del 31/12). Del día siguiente
@@ -575,7 +581,7 @@ function construirDatosSolicitud_(fila, encabezados, valores) {
     estatus = CONFIG.ESTATUS.RECHAZADO_DESTINO;
   } else if (pasoCorteFinDeAnio_(hoy, fechaSalida)) {
     estatus = CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO;
-  } else if (diasAnticipacion !== null && diasAnticipacion < CONFIG.DIAS_ANTICIPACION_MINIMA) {
+  } else if (diasAnticipacion !== null && diasAnticipacion < anticipacionMinima_()) {
     estatus = CONFIG.ESTATUS.RECHAZADO_TIEMPO;
   } else if (numAsegurados === 0) {
     estatus = CONFIG.ESTATUS.RECHAZADO_SIN_ELEGIBLES;
@@ -697,10 +703,28 @@ function sumarDiasHabiles_(fecha, n) {
  */
 function calcularVigencia_(hoy, fechaSalida) {
   const salida = fechaSalida instanceof Date ? fechaSalida : new Date(fechaSalida);
-  if (!fechaSalida || isNaN(salida.getTime())) return sumarDiasHabiles_(hoy, CONFIG.VIGENCIA_DIAS_HABILES);
-  const vigencia = sumarDiasHabiles_(salida, -CONFIG.VIGENCIA_DIAS_HABILES);
+  if (!fechaSalida || isNaN(salida.getTime())) return sumarDiasHabiles_(hoy, diasVigencia_());
+  const vigencia = sumarDiasHabiles_(salida, -diasVigencia_());
   const corte = corteFinDeAnio_(hoy, salida);
   return corte && corte < vigencia ? corte : vigencia;
+}
+
+/** true mientras la excepción temporal siga vigente (hoy <= EXCEPCION_TEMPORAL.HASTA). */
+function excepcionActiva_() {
+  const hasta = String((CONFIG.EXCEPCION_TEMPORAL || {}).HASTA || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!hasta) return false;
+  const hoy = new Date();
+  return new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()) <= new Date(Number(hasta[1]), Number(hasta[2]) - 1, Number(hasta[3]));
+}
+
+/** Días hábiles mínimos de anticipación para pedir la propuesta (con excepción temporal). */
+function anticipacionMinima_() {
+  return excepcionActiva_() ? CONFIG.EXCEPCION_TEMPORAL.DIAS_ANTICIPACION_MINIMA : CONFIG.DIAS_ANTICIPACION_MINIMA;
+}
+
+/** Días hábiles antes de la salida hasta los que vale la propuesta (con excepción temporal). */
+function diasVigencia_() {
+  return excepcionActiva_() ? CONFIG.EXCEPCION_TEMPORAL.VIGENCIA_DIAS_HABILES : CONFIG.VIGENCIA_DIAS_HABILES;
 }
 
 /**
@@ -1126,7 +1150,7 @@ function bloquePasos_(data) {
         '</tr></table>', false) + '\n' +
     '</tr>\n</table>\n' +
     '<div class="nota-72">Solicita tu emisión a más tardar el ' + escaparHtml_(data.vigenciaCotizacion) +
-      ' (' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' hrs hábiles antes de tu viaje).</div>\n' +
+      ' (' + (diasVigencia_() * 24) + ' hrs hábiles antes de tu viaje).</div>\n' +
     '<table class="tarjetas" role="presentation">\n' +
     '<colgroup><col><col style="width:10px"><col></colgroup>\n<tr>\n' +
     '<td class="tarjeta">' +
@@ -1143,7 +1167,7 @@ function bloquePasos_(data) {
         '<td style="vertical-align:middle;padding-right:10px;">' +
           '<div class="tt" style="margin-bottom:3px;">¿Quieres una nueva propuesta?</div>' +
           '<div>Escanea el QR o <a href="' + urlNueva + '">da clic aquí</a>.</div>' +
-          '<div style="font-weight:bold;margin-top:3px;">Mínimo ' + CONFIG.DIAS_ANTICIPACION_MINIMA + ' días hábiles antes del viaje.</div>' +
+          '<div style="font-weight:bold;margin-top:3px;">Mínimo ' + anticipacionMinima_() + ' días hábiles antes del viaje.</div>' +
         '</td>' +
         '<td style="width:66px;vertical-align:middle;"><div class="qr-blanco"><a href="' + urlNueva + '">' +
           '<img alt="QR para solicitar una nueva propuesta" src="' + qrDataUri_(CONFIG.URL_NUEVA_PROPUESTA) + '"></a></div></td>' +
@@ -1576,7 +1600,7 @@ function construirCorreoAprobado_(data) {
           cambioAnio +
           '<li style="margin-bottom:4px;">Verifica que la información de los asegurados y del contratante sea correcta.</li>' +
           '<li style="margin-bottom:4px;">Tendrás hasta el <strong>' + escaparHtml_(data.vigenciaCotizacion) + '</strong> ' +
-            'para solicitar tu emisión (' + (CONFIG.VIGENCIA_DIAS_HABILES * 24) + ' horas hábiles antes del inicio de tu viaje).</li>' +
+            'para solicitar tu emisión (' + (diasVigencia_() * 24) + ' horas hábiles antes del inicio de tu viaje).</li>' +
           '<li style="margin-bottom:4px;">Errores u omisiones una vez emitida tu póliza toman de <strong>3 a 5 días hábiles</strong> en ser atendidos.</li>' +
           '<li>Cualquier cambio en los días de viaje requiere una re-cotización.</li>' +
         '</ul>') +
@@ -1702,7 +1726,7 @@ function motivoRechazoTiempo_(data) {
     'con fecha de salida el <strong>' + escaparHtml_(data.fechaInicio) + '</strong>, no pudo ser procesada porque fue ' +
     'recibida con <strong>' + data.diasAnticipacion + ' día(s) hábil(es) de anticipación</strong>.</p>' +
     '<p style="margin:0 0 14px 0;">Por políticas de <strong>Seguro de Viaje</strong>, las ' +
-    'solicitudes de propuesta deben realizarse con un mínimo de <strong>' + CONFIG.DIAS_ANTICIPACION_MINIMA + ' días ' +
+    'solicitudes de propuesta deben realizarse con un mínimo de <strong>' + anticipacionMinima_() + ' días ' +
     'hábiles de anticipación</strong> al inicio del viaje. Este plazo permite validar la información, emitir la ' +
     'póliza y entregarla antes de la salida.</p>' +
     '<p style="margin:0;">Si las fechas de tu viaje lo permiten, te invitamos a enviar nuevamente tu solicitud ' +

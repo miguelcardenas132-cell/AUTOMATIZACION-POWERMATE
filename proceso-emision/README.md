@@ -35,6 +35,11 @@ Lleva la firma para clientes (Ext. 5114). Si no capturó correo, no sale y el ex
 La solicitud de emisión se **rechaza sola** si llega después de la **fecha de salida del viaje
 - 72 horas hábiles** (3 días hábiles antes del viaje).
 
+**Excepción temporal:** las propuestas enviadas hasta el **31/12/2026** valen hasta **48 horas
+hábiles** antes del viaje (2 días hábiles), porque en ese periodo se aceptan propuestas con 3 días
+hábiles de anticipación. Se configura en `CONFIG_EMISION.VIGENCIA.EXCEPCION_TEMPORAL`
+(`HASTA: ''` la quita).
+
 **Cierre de año:** si el viaje inicia el año siguiente al de la propuesta, la emisión se pide a
 más tardar el **28 de diciembre** del año de la propuesta (la póliza se emite y paga ese año).
 Se configura en `CORTE_FIN_DE_ANIO`, igual que en Cotizaciones 2026.
