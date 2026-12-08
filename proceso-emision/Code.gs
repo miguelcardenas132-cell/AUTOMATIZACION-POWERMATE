@@ -27,8 +27,9 @@
  *
  * Trigger: función onFormSubmitSolicitudEmision, origen "Desde el
  * formulario", evento "Al enviarse el formulario".
- * Servicio avanzado: Drive API v2 (solo para leer el folio del PDF de la
- * propuesta adjunta; si falla, el correo sale igual sin folio).
+ * Servicio avanzado: Drive API v2 (para leer el PDF de la propuesta adjunta:
+ * sacar el folio si no llega prellenado y revisar que el PDF sea la propuesta
+ * de ese folio; si falla, el correo sale igual con un aviso).
  * ============================================================================
  */
 
@@ -193,7 +194,9 @@ const CONFIG_EMISION = {
     // Archivos que van al TCI y al TCC (los dos siempre llevan CSF e INE).
     CSF: ['Adjunta tu CSF (Constancia de Situación Fiscal)', 'Constancia de Situación Fiscal (CSF)',
       'Adjunta tu CSF (Constancia de Situación Fiscal) o INE o Identificación Migratoria de residencia mexicana'],
-    INE: ['Adjunta tu INE o pasaporte', 'INE o pasaporte']
+    INE: ['Adjunta tu INE o pasaporte', 'INE o pasaporte'],
+    // PDF de la propuesta: se revisa que traiga el folio (solo aviso, no rechaza).
+    PROPUESTA: ['Adjunta la propuesta recibida', 'Adjunta la propuesta', 'Propuesta']
   },
 
   /**
@@ -409,23 +412,88 @@ function claveSucursal_(texto) {
 function buscarFolio_(archivos) {
   for (let i = 0; i < archivos.length; i++) {
     if (!/pdf/i.test(archivos[i].blob.getContentType())) continue;
-    let temporalId = null;
     try {
-      const doc = Drive.Files.insert({ title: 'TEMP_OCR_' + archivos[i].id, mimeType: MimeType.GOOGLE_DOCS },
-        archivos[i].blob, { ocr: true, ocrLanguage: 'es' });
-      temporalId = doc.id;
-      const texto = DocumentApp.openById(temporalId).getBody().getText();
-      const folio = texto.match(/SEGURO_VIAJE_\+?79-\d+D-[A-Z]{3}-\d{8}(?:-\d{4,})?|COT-\d+-\d{8}-\d{6}/);
+      const folio = textoDePdf_(archivos[i]).match(/SEGURO_VIAJE_\+?79-\d+D-[A-Z]{3}-\d{8}(?:-\d{4,})?|COT-\d+-\d{8}-\d{6}/);
       if (folio) return folio[0];
     } catch (error) {
       Logger.log('No se pudo leer el folio de ' + archivos[i].nombre + ': ' + error.message);
-    } finally {
-      if (temporalId) {
-        try { DriveApp.getFileById(temporalId).setTrashed(true); } catch (ignorado) { /* sin efecto */ }
-      }
     }
   }
   return '';
+}
+
+/**
+ * Texto de un PDF: Drive lo convierte a Google Docs con OCR (sirve igual
+ * para el PDF original y para uno impreso y escaneado) y se borra la copia.
+ * El texto se guarda en el archivo para no leerlo dos veces. Lanza error si
+ * Drive API v2 no está activado o la conversión falla.
+ */
+function textoDePdf_(archivo) {
+  if (archivo.texto !== undefined) return archivo.texto;
+  if (typeof Drive === 'undefined') throw new Error('falta activar el servicio Drive API v2 en Apps Script');
+  let temporalId = null;
+  try {
+    const doc = Drive.Files.insert({ title: 'TEMP_OCR_' + archivo.id, mimeType: MimeType.GOOGLE_DOCS },
+      archivo.blob, { ocr: true, ocrLanguage: 'es' });
+    temporalId = doc.id;
+    archivo.texto = DocumentApp.openById(temporalId).getBody().getText();
+    return archivo.texto;
+  } finally {
+    if (temporalId) {
+      try { DriveApp.getFileById(temporalId).setTrashed(true); } catch (ignorado) { /* sin efecto */ }
+    }
+  }
+}
+
+/**
+ * Revisa que el PDF adjunto como propuesta sea la propuesta del folio de la
+ * solicitud. Solo da un aviso en el correo a Seguro de Viaje; nunca rechaza.
+ * Regresa { estado, motivo }:
+ *   CORRESPONDE     el folio aparece en el PDF.
+ *   NO_CORRESPONDE  se leyó el PDF y el folio no aparece (p. ej. otro documento).
+ *   SIN_LEER        no se pudo leer (sin Drive API, PDF sin texto legible o error).
+ *   SIN_ARCHIVO     no adjuntaron propuesta.
+ *   SIN_FOLIO       la solicitud no trae folio (ya lleva su propio aviso).
+ */
+function verificarPropuestaAdjunta_(solicitud) {
+  if (!solicitud.folio) return { estado: 'SIN_FOLIO' };
+  const respuesta = buscarRespuesta_(solicitud, CONFIG_EMISION.PREGUNTAS.PROPUESTA);
+  const archivos = respuesta ? respuesta.archivos : [];
+  if (!archivos.length) return { estado: 'SIN_ARCHIVO', motivo: 'no se adjuntó la propuesta' };
+  let leidos = 0;
+  let motivo = '';
+  for (let i = 0; i < archivos.length; i++) {
+    try {
+      const texto = textoDePdf_(archivos[i]);
+      if (contieneFolio_(texto, solicitud.folio)) return { estado: 'CORRESPONDE' };
+      if (texto.replace(/\s/g, '').length > 30) leidos++;
+    } catch (error) {
+      motivo = error.message;
+    }
+  }
+  if (leidos) {
+    return { estado: 'NO_CORRESPONDE', motivo: 'el folio no aparece en ' + archivos.map(function (a) { return a.nombre; }).join(', ') };
+  }
+  return { estado: 'SIN_LEER', motivo: motivo || 'el PDF no tiene texto legible' };
+}
+
+/**
+ * true si el folio aparece en el texto. Tolera lo que suele confundir el OCR
+ * de un escaneo: ignora espacios, guiones, guiones bajos y "+", y trata O/0,
+ * I/L/1 y S/5 como iguales. Acepta también solo fecha + consecutivo del folio
+ * (p. ej. "27122026-0022"), que no se repite entre propuestas.
+ */
+function contieneFolio_(texto, folio) {
+  const limpiar = function (t) {
+    return String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+      .replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5');
+  };
+  const enTexto = limpiar(texto);
+  if (!enTexto) return false;
+  const nucleo = limpiar(String(folio).replace(/^SEGURO_VIAJE_\+?/i, ''));
+  if (nucleo && enTexto.indexOf(nucleo) !== -1) return true;
+  const cola = String(folio).match(/(\d{8})-(\d{4,})$/);
+  return !!cola && enTexto.indexOf(cola[1] + cola[2]) !== -1;
 }
 
 // ============================================================================
@@ -635,6 +703,7 @@ function correoRechazo_(solicitud, d, motivoCorto, detalleHtml) {
 }
 
 function construirCorreos_(solicitud) {
+  if (!solicitud.propuestaAdjunta) solicitud.propuestaAdjunta = verificarPropuestaAdjunta_(solicitud);
   const datos = datosContratante_(solicitud);
   const slip = construirSlip_(solicitud);
   const documentosContratante = documentosContratante_(solicitud);
@@ -667,7 +736,8 @@ function construirCorreos_(solicitud) {
         para: CONFIG_EMISION.CORREO_SEGURO_VIAJE,
         cc: copia,
         asunto: 'SOLICITUD DE EMISIÓN || SENIOR +79 || ' + datos.contratante +
-          (solicitud.folio ? ' || ' + solicitud.folio : ''),
+          (solicitud.folio ? ' || ' + solicitud.folio : '') +
+          (solicitud.propuestaAdjunta.estado === 'NO_CORRESPONDE' ? ' || REVISAR PROPUESTA' : ''),
         cuerpoHtml: correoSeguroViaje_(solicitud, datos, slip),
         adjuntos: adjuntosPayload_(solicitud.archivos)
       }
@@ -798,7 +868,19 @@ function correoSeguroViaje_(solicitud, d, slip) {
     : '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:8px 12px;margin-bottom:10px;color:#7a5b00;">' +
       '⚠️ <strong>No se pudo validar la vigencia</strong> (' + escapar_(v.motivo) + '). Revisar a mano antes de emitir.</div>';
 
-  const intro = folio + vigencia +
+  const pa = solicitud.propuestaAdjunta || { estado: 'SIN_FOLIO' };
+  const avisoPropuesta = pa.estado === 'CORRESPONDE'
+    ? '<div style="padding:0 12px 10px 12px;color:' + COLORES_EMISION.VERDE + ';">✔ La propuesta adjunta corresponde al folio.</div>'
+    : pa.estado === 'NO_CORRESPONDE'
+    ? '<div style="background-color:#fdecea;border-left:4px solid #b3261e;padding:8px 12px;margin-bottom:10px;color:#7f1d1d;">' +
+      '⛔ <strong>El PDF adjunto como propuesta NO corresponde a la propuesta ' + escapar_(solicitud.folio) + '</strong> (' +
+      escapar_(pa.motivo) + '). Pedir la propuesta correcta antes de emitir.</div>'
+    : pa.estado === 'SIN_LEER' || pa.estado === 'SIN_ARCHIVO'
+    ? '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:8px 12px;margin-bottom:10px;color:#7a5b00;">' +
+      '⚠️ <strong>No se pudo revisar la propuesta adjunta</strong> (' + escapar_(pa.motivo) + '). Revisarla a mano antes de emitir.</div>'
+    : '';
+
+  const intro = folio + vigencia + avisoPropuesta +
     'Se recibió una solicitud de emisión desde el formulario. Ya se enviaron en automático la ' +
     '<strong>solicitud de TCI</strong> a Mesa Control Daños y la <strong>solicitud de TCC</strong> a ' +
     'Cotizaciones Daños (contratante: <strong>' + escapar_(d.contratante) + '</strong>, persona ' +
@@ -1424,6 +1506,24 @@ function probarVigencia() {
   }
   Logger.log('⚠️ No encontré folios con consecutivo en "' + hoja.getName() + '". ' +
     'Revisa que exista la columna "Folio de propuesta" o "Estado de envío" en la hoja de propuestas.');
+}
+
+/**
+ * Revisa la propuesta adjunta de la ÚLTIMA solicitud del formulario, sin
+ * enviar nada. Sirve para confirmar que Drive API v2 está activo y ver qué
+ * aviso habría salido. Ejecútala desde el editor y mira el registro.
+ */
+function probarLecturaPropuesta() {
+  const respuestas = FormApp.getActiveForm().getResponses();
+  if (!respuestas.length) { Logger.log('El formulario no tiene respuestas.'); return; }
+  const ultima = respuestas[respuestas.length - 1];
+  const solicitud = leerRespuestas_(ultima.getItemResponses());
+  const r = verificarPropuestaAdjunta_(solicitud);
+  Logger.log('Solicitud del ' + Utilities.formatDate(ultima.getTimestamp(), 'America/Mexico_City', 'dd/MM/yyyy HH:mm') +
+    ' · folio ' + (solicitud.folio || '(sin folio)'));
+  Logger.log({ CORRESPONDE: '✅ La propuesta adjunta corresponde al folio.',
+    NO_CORRESPONDE: '⛔ El PDF no corresponde: ', SIN_LEER: '⚠️ No se pudo leer: ',
+    SIN_ARCHIVO: '⚠️ ', SIN_FOLIO: '⚠️ La solicitud no trae folio.' }[r.estado] + (r.motivo && r.estado !== 'CORRESPONDE' ? r.motivo : ''));
 }
 
 // ============================================================================

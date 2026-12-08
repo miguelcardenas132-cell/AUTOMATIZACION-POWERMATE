@@ -60,6 +60,21 @@ viernes, sin descontar festivos.
 - Los días se configuran en `CONFIG_EMISION.VIGENCIA.DIAS_HABILES_ANTES_SALIDA` y en
   `VIGENCIA_DIAS_HABILES` del proyecto Cotizaciones 2026. Si se cambia uno, cambiar el otro.
 
+### Revisión de la propuesta adjunta
+
+El script lee el PDF que subieron en *Adjunta la propuesta recibida* (Drive lo convierte con OCR,
+así que también funciona con una propuesta impresa y escaneada) y busca el folio de la solicitud.
+**Solo avisa, nunca rechaza**:
+
+- ✔ verde: la propuesta corresponde al folio.
+- ⛔ rojo: se leyó el PDF y el folio no aparece (otro documento u otra propuesta). El asunto del
+  correo a Seguro de Viaje termina en `|| REVISAR PROPUESTA`.
+- ⚠️ naranja: no se pudo leer (foto ilegible, sin Drive API v2) o no adjuntaron propuesta.
+
+El OCR tolera espacios, guiones y confusiones típicas (O/0, I/1, S/5), y también acepta solo la
+fecha y el consecutivo del folio. Para revisar la última solicitud sin enviar nada:
+`probarLecturaPropuesta()`.
+
 ### Autorizar una solicitud rechazada por vigencia
 
 Si una solicitud se rechazó por vigencia y se decide aceptarla, en el **editor del formulario**
