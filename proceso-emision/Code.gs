@@ -922,7 +922,7 @@ function correoConfirmacion_(solicitud) {
 function correoAvisoPropuesta_(solicitud, d) {
   const p = function (html, extra) {
     return '<p style="margin:0 0 ' + (extra === undefined ? 12 : extra) + 'px 0;font-family:' + FUENTE_EMISION +
-      ';font-size:' + TAMANO_TRAMITE + ';color:#000000;">' + html + '</p>';
+      ';font-size:10.5pt;line-height:1.45;color:#222222;">' + html + '</p>';
   };
   const archivos = ((buscarRespuesta_(solicitud, CONFIG_EMISION.PREGUNTAS.PROPUESTA) || {}).archivos || [])
     .map(function (a) { return '<strong>' + escapar_(a.nombre) + '</strong>'; }).join(', ');
@@ -931,20 +931,20 @@ function correoAvisoPropuesta_(solicitud, d) {
     ? p('Recuerda que tu propuesta es válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>, por lo que te sugerimos ' +
         'enviarla a la brevedad para emitir tu póliza antes de tu viaje.')
     : '';
+  const accion = '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:10px 14px;margin:0 0 12px 0;' +
+    'font-family:' + FUENTE_EMISION + ';font-size:10.5pt;line-height:1.45;color:#222222;">' +
+    '<strong>Para continuar con tu emisión:</strong> responde a este correo adjuntando la <strong>propuesta de Seguro de ' +
+    'Viaje SENIOR +79 en PDF</strong> que recibiste por correo, con el folio indicado arriba.</div>';
 
-  return '<div style="font-family:' + FUENTE_EMISION + ';font-size:' + TAMANO_TRAMITE + ';color:#000000;">' +
+  const intro = cajaFolio_(solicitud.folio) +
     p('Hola, buen día.') +
-    p('Recibimos tu solicitud de emisión del Seguro de Viaje SENIOR +79 con folio <strong>' + escapar_(solicitud.folio) + '</strong>' +
-      (d.contratante ? ', a nombre de <strong>' + escapar_(d.contratante) + '</strong>' : '') + '.') +
+    p('Recibimos tu solicitud de emisión del Seguro de Viaje SENIOR +79' +
+      (d.contratante ? ' a nombre de <strong>' + escapar_(d.contratante) + '</strong>' : '') + '.') +
     p('Al revisarla, identificamos que el documento que adjuntaste como propuesta' + (archivos ? ' (' + archivos + ')' : '') +
       ' <strong>no corresponde a la propuesta de Seguro de Viaje de ese folio</strong>.') +
-    p('Para continuar con tu emisión, por favor <strong>responde a este correo adjuntando la propuesta de Seguro de Viaje ' +
-      'SENIOR +79 en PDF</strong> que recibiste por correo, con el folio indicado arriba.') +
-    vence +
-    p('Quedamos atentos.') +
-    p('Saludos.', 0) + p('&nbsp;', 0) + p('&nbsp;', 0) +
-    firmaTexto_(true) + pieFecha_(solicitud.fecha) +
-  '</div>';
+    accion + vence +
+    p('Quedamos atentos.', 4) + p('Saludos.', 0);
+  return marcoExpediente_('Acción requerida — Seguro de Viaje SENIOR +79', intro, solicitud, true, true);
 }
 
 function cajaFolio_(folio) {
@@ -976,7 +976,7 @@ function seccionesFormulario_(solicitud) {
 }
 
 /** Marco común del expediente: franja verde, introducción, secciones, fecha y firma. */
-function marcoExpediente_(titulo, introHtml, solicitud, cliente) {
+function marcoExpediente_(titulo, introHtml, solicitud, cliente, sinSecciones) {
   return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f4f3" ' +
       'style="border-collapse:collapse;background-color:#f3f4f3;">' +
     '<tr><td align="center" style="padding:20px 8px;">' +
@@ -986,7 +986,7 @@ function marcoExpediente_(titulo, introHtml, solicitud, cliente) {
           'font-family:' + FUENTE_EMISION + ';font-size:16pt;font-weight:bold;color:#ffffff;">' + escapar_(titulo) + '</td></tr>' +
         '<tr><td style="padding:16px 20px 4px 20px;font-family:' + FUENTE_EMISION + ';font-size:10.5pt;color:#222222;">' +
           introHtml + '</td></tr>' +
-        '<tr><td style="padding:12px 20px 8px 20px;">' + seccionesFormulario_(solicitud) + '</td></tr>' +
+        (sinSecciones ? '' : '<tr><td style="padding:12px 20px 8px 20px;">' + seccionesFormulario_(solicitud) + '</td></tr>') +
         '<tr><td style="padding:12px 20px 20px 20px;">' + firmaTexto_(cliente) + pieFecha_(solicitud.fecha) + '</td></tr>' +
       '</table>' +
     '</td></tr></table>';
