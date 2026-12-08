@@ -69,6 +69,11 @@ así que también funciona con una propuesta impresa y escaneada) y busca el fol
 - ✔ verde: la propuesta corresponde al folio.
 - ⛔ rojo: se leyó el PDF y el folio no aparece (otro documento u otra propuesta). El asunto del
   correo a Seguro de Viaje termina en `|| REVISAR PROPUESTA`.
+  Además sale en automático al cliente el correo *Acción requerida: adjunta tu propuesta ||
+  Seguro de Viaje SENIOR +79 || <folio>* (copia a segurodeviaje@, Eloisa y Miguel), que le pide
+  responder con la propuesta correcta. No detiene nada: TCI, TCC y confirmación salen igual, y
+  Seguro de Viaje decide si espera la respuesta o emite con la propuesta de su buzón. No requiere
+  cambios en el flujo (el *Apply to each* manda todos los correos del payload).
 - ⚠️ naranja: no se pudo leer (foto ilegible, sin Drive API v2) o no adjuntaron propuesta.
 
 El OCR tolera espacios, guiones y confusiones típicas (O/0, I/1, S/5), y también acepta solo la

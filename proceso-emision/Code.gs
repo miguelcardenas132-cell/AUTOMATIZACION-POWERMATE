@@ -752,6 +752,17 @@ function construirCorreos_(solicitud) {
         (solicitud.folio ? ' || ' + solicitud.folio : ''),
       cuerpoHtml: correoConfirmacion_(solicitud),
       adjuntos: adjuntosPayload_(solicitud.archivos)
+    }] : []).concat(datos.correo && solicitud.propuestaAdjunta.estado === 'NO_CORRESPONDE' ? [{
+      // El PDF adjunto no es la propuesta del folio: se le pide al cliente la
+      // correcta. No detiene nada; Seguro de Viaje decide si espera o emite
+      // con la propuesta de su buzón. Copia a Seguro de Viaje para que la
+      // respuesta del cliente llegue al hilo.
+      tipo: 'AVISO_PROPUESTA',
+      para: datos.correo,
+      cc: [CONFIG_EMISION.CORREO_SEGURO_VIAJE].concat(CONFIG_EMISION.COPIA_SIEMPRE).filter(function (c) { return c; }).join(';'),
+      asunto: 'Acción requerida: adjunta tu propuesta || Seguro de Viaje SENIOR +79 || ' + solicitud.folio,
+      cuerpoHtml: correoAvisoPropuesta_(solicitud, datos),
+      adjuntos: []
     }] : [])
   };
 }
@@ -874,7 +885,9 @@ function correoSeguroViaje_(solicitud, d, slip) {
     : pa.estado === 'NO_CORRESPONDE'
     ? '<div style="background-color:#fdecea;border-left:4px solid #b3261e;padding:8px 12px;margin-bottom:10px;color:#7f1d1d;">' +
       '⛔ <strong>El PDF adjunto como propuesta NO corresponde a la propuesta ' + escapar_(solicitud.folio) + '</strong> (' +
-      escapar_(pa.motivo) + '). Pedir la propuesta correcta antes de emitir.</div>'
+      escapar_(pa.motivo) + ').' + (d.correo ? ' Al cliente ya se le pidió en automático la propuesta correcta ' +
+      '(correo "Acción requerida: adjunta tu propuesta"); su respuesta llegará a este buzón.' : ' Pedir la propuesta correcta antes de emitir.') +
+      '</div>'
     : pa.estado === 'SIN_LEER' || pa.estado === 'SIN_ARCHIVO'
     ? '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:8px 12px;margin-bottom:10px;color:#7a5b00;">' +
       '⚠️ <strong>No se pudo revisar la propuesta adjunta</strong> (' + escapar_(pa.motivo) + '). Revisarla a mano antes de emitir.</div>'
@@ -900,6 +913,38 @@ function correoConfirmacion_(solicitud) {
     'Hemos recibido tu solicitud de emisión con base en la siguiente información y los documentos adjuntos. ' +
     'Nuestro equipo ya se encuentra trabajando en ella, y en un lapso máximo de 72 hrs estarás recibiendo tu póliza.</p>';
   return marcoExpediente_('Confirmación de Solicitud — Seguro de Viaje SENIOR +79', intro, solicitud, true);
+}
+
+/**
+ * Aviso al cliente cuando el PDF que subió como propuesta no corresponde al
+ * folio de su solicitud: le pide responder con la propuesta correcta.
+ */
+function correoAvisoPropuesta_(solicitud, d) {
+  const p = function (html, extra) {
+    return '<p style="margin:0 0 ' + (extra === undefined ? 12 : extra) + 'px 0;font-family:' + FUENTE_EMISION +
+      ';font-size:' + TAMANO_TRAMITE + ';color:#000000;">' + html + '</p>';
+  };
+  const archivos = ((buscarRespuesta_(solicitud, CONFIG_EMISION.PREGUNTAS.PROPUESTA) || {}).archivos || [])
+    .map(function (a) { return '<strong>' + escapar_(a.nombre) + '</strong>'; }).join(', ');
+  const v = solicitud.vigencia || {};
+  const vence = v.vence && (v.estado === 'VIGENTE' || v.estado === 'AUTORIZADA')
+    ? p('Recuerda que tu propuesta es válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>, por lo que te sugerimos ' +
+        'enviarla a la brevedad para emitir tu póliza antes de tu viaje.')
+    : '';
+
+  return '<div style="font-family:' + FUENTE_EMISION + ';font-size:' + TAMANO_TRAMITE + ';color:#000000;">' +
+    p('Hola, buen día.') +
+    p('Recibimos tu solicitud de emisión del Seguro de Viaje SENIOR +79 con folio <strong>' + escapar_(solicitud.folio) + '</strong>' +
+      (d.contratante ? ', a nombre de <strong>' + escapar_(d.contratante) + '</strong>' : '') + '.') +
+    p('Al revisarla, identificamos que el documento que adjuntaste como propuesta' + (archivos ? ' (' + archivos + ')' : '') +
+      ' <strong>no corresponde a la propuesta de Seguro de Viaje de ese folio</strong>.') +
+    p('Para continuar con tu emisión, por favor <strong>responde a este correo adjuntando la propuesta de Seguro de Viaje ' +
+      'SENIOR +79 en PDF</strong> que recibiste por correo, con el folio indicado arriba.') +
+    vence +
+    p('Quedamos atentos.') +
+    p('Saludos.', 0) + p('&nbsp;', 0) + p('&nbsp;', 0) +
+    firmaTexto_(true) + pieFecha_(solicitud.fecha) +
+  '</div>';
 }
 
 function cajaFolio_(folio) {
