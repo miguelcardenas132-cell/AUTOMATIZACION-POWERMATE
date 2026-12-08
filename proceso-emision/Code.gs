@@ -27,7 +27,7 @@
  *
  * Trigger: función onFormSubmitSolicitudEmision, origen "Desde el
  * formulario", evento "Al enviarse el formulario".
- * Servicio avanzado: Drive API v2 (para leer el PDF de la propuesta adjunta:
+ * Servicio avanzado: Drive API, v3 o v2 (para leer el PDF de la propuesta adjunta:
  * sacar el folio si no llega prellenado y revisar que el PDF sea la propuesta
  * de ese folio; si falla, el correo sale igual con un aviso).
  * ============================================================================
@@ -405,7 +405,7 @@ function claveSucursal_(texto) {
 }
 
 /**
- * Lee el folio del PDF de la propuesta adjunta (OCR de Drive API v2).
+ * Lee el folio del PDF de la propuesta adjunta (OCR de Drive API).
  * Acepta el folio actual (SEGURO_VIAJE_+79-...-NNNN, con o sin consecutivo) y el anterior
  * (COT-...). Nunca detiene el envío: si no lo encuentra, regresa ''.
  */
@@ -426,15 +426,20 @@ function buscarFolio_(archivos) {
  * Texto de un PDF: Drive lo convierte a Google Docs con OCR (sirve igual
  * para el PDF original y para uno impreso y escaneado) y se borra la copia.
  * El texto se guarda en el archivo para no leerlo dos veces. Lanza error si
- * Drive API v2 no está activado o la conversión falla.
+ * el servicio Drive no está agregado o la conversión falla.
  */
 function textoDePdf_(archivo) {
   if (archivo.texto !== undefined) return archivo.texto;
-  if (typeof Drive === 'undefined') throw new Error('falta activar el servicio Drive API v2 en Apps Script');
+  if (typeof Drive === 'undefined') throw new Error('falta agregar el servicio Drive en Apps Script (Servicios > + > Drive API)');
   let temporalId = null;
   try {
-    const doc = Drive.Files.insert({ title: 'TEMP_OCR_' + archivo.id, mimeType: MimeType.GOOGLE_DOCS },
-      archivo.blob, { ocr: true, ocrLanguage: 'es' });
+    // Funciona con Drive API v2 (Files.insert) o v3 (Files.create): Google ya
+    // solo ofrece v3 al agregar el servicio.
+    const doc = typeof Drive.Files.create === 'function'
+      ? Drive.Files.create({ name: 'TEMP_OCR_' + archivo.id, mimeType: MimeType.GOOGLE_DOCS },
+          archivo.blob, { ocrLanguage: 'es' })
+      : Drive.Files.insert({ title: 'TEMP_OCR_' + archivo.id, mimeType: MimeType.GOOGLE_DOCS },
+          archivo.blob, { ocr: true, ocrLanguage: 'es' });
     temporalId = doc.id;
     archivo.texto = DocumentApp.openById(temporalId).getBody().getText();
     return archivo.texto;
@@ -1555,7 +1560,7 @@ function probarVigencia() {
 
 /**
  * Revisa la propuesta adjunta de la ÚLTIMA solicitud del formulario, sin
- * enviar nada. Sirve para confirmar que Drive API v2 está activo y ver qué
+ * enviar nada. Sirve para confirmar que el servicio Drive está activo y ver qué
  * aviso habría salido. Ejecútala desde el editor y mira el registro.
  */
 function probarLecturaPropuesta() {

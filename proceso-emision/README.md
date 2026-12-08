@@ -74,7 +74,7 @@ así que también funciona con una propuesta impresa y escaneada) y busca el fol
   responder con la propuesta correcta. No detiene nada: TCI, TCC y confirmación salen igual, y
   Seguro de Viaje decide si espera la respuesta o emite con la propuesta de su buzón. No requiere
   cambios en el flujo (el *Apply to each* manda todos los correos del payload).
-- ⚠️ naranja: no se pudo leer (foto ilegible, sin Drive API v2) o no adjuntaron propuesta.
+- ⚠️ naranja: no se pudo leer (foto ilegible, sin el servicio Drive) o no adjuntaron propuesta.
 
 El OCR tolera espacios, guiones y confusiones típicas (O/0, I/1, S/5), y también acepta solo la
 fecha y el consecutivo del folio. Para revisar la última solicitud sin enviar nada:
@@ -187,7 +187,7 @@ debe tener activadores.
 
 1. Pega `Code.gs` completo.
 2. ⚙️ Configuración › *Mostrar el archivo de manifiesto* › pega `appsscript.json`. Agrega
-   Drive API v2, que solo se usa si el folio no llega prellenado y hay que leerlo del PDF.
+   Drive API (v3; el código también acepta v2), para leer el PDF de la propuesta adjunta.
 3. En `configurarPropiedades()` pega la URL del flujo (debe terminar en `&sig=…`) y ejecútala
    una vez.
 4. Activadores › Añadir:
