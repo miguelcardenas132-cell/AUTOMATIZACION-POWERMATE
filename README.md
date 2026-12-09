@@ -76,6 +76,7 @@ El script evalúa las reglas en este orden, y la primera que aplica define el es
 
 | Estatus | Cuándo | Resultado |
 |---|---|---|
+| `RECHAZADO_FECHA_INVALIDA` | El año de la fecha de salida o de regreso no está entre el año actual y dos años después (p. ej. 20/12/0026) | Correo de rechazo que pide corregir el año |
 | `RECHAZADO_FECHAS` | La fecha de regreso no es posterior a la de salida | Correo de rechazo |
 | `RECHAZADO_DURACION` | El viaje dura más de 366 días | Correo de rechazo |
 | `RECHAZADO_DESTINO` | El destino incluye un país excluido o en conflicto | Correo de rechazo |

@@ -37,6 +37,7 @@ CUERPOS_RECHAZO = {
     "RECHAZADO_DESTINO": "correo_rechazo_destino.html",
     "RECHAZADO_DURACION": "correo_rechazo_duracion.html",
     "RECHAZADO_CORTE_ANIO": "correo_rechazo_corte_anio.html",
+    "RECHAZADO_FECHA_INVALIDA": "correo_rechazo_fecha_invalida.html",
 }
 
 

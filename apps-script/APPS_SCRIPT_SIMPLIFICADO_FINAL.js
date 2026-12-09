@@ -148,7 +148,8 @@ const CONFIG = {
     RECHAZADO_EXCESO_ASEGURADOS: 'RECHAZADO_EXCESO_ASEGURADOS',
     RECHAZADO_DESTINO: 'RECHAZADO_DESTINO',
     RECHAZADO_DURACION: 'RECHAZADO_DURACION',
-    RECHAZADO_CORTE_ANIO: 'RECHAZADO_CORTE_ANIO'
+    RECHAZADO_CORTE_ANIO: 'RECHAZADO_CORTE_ANIO',
+    RECHAZADO_FECHA_INVALIDA: 'RECHAZADO_FECHA_INVALIDA'
   },
 
   /**
@@ -573,7 +574,13 @@ function construirDatosSolicitud_(fila, encabezados, valores) {
   // máximo de asegurados por propuesta.
   let estatus = CONFIG.ESTATUS.APROBADO;
   const paisExcluido = paisExcluido_(valorOpcional_(encabezados, valores, CONFIG.COL_DESTINO));
-  if (duracionDias <= 0) {
+  // Fecha con el año mal capturado (p. ej. 20/12/0026): se avisa antes que
+  // nada, porque la duración y la anticipación salen absurdas.
+  const fechasInvalidas = [['salida', inicioRaw], ['regreso', finRaw]]
+    .filter((par) => !anioDeViajeValido_(par[1], hoy)).map((par) => par[0]);
+  if (fechasInvalidas.length) {
+    estatus = CONFIG.ESTATUS.RECHAZADO_FECHA_INVALIDA;
+  } else if (duracionDias <= 0) {
     estatus = CONFIG.ESTATUS.RECHAZADO_FECHAS;
   } else if (duracionDias > CONFIG.DURACION_MAXIMA_DIAS) {
     estatus = CONFIG.ESTATUS.RECHAZADO_DURACION;
@@ -619,6 +626,7 @@ function construirDatosSolicitud_(fila, encabezados, valores) {
     destino: valorObligatorio_(encabezados, valores, CONFIG.COL_DESTINO),
     fechaInicio: formatearFecha_(inicioRaw),
     fechaFin: formatearFecha_(finRaw),
+    fechasInvalidas: fechasInvalidas,
     // aaaa-MM-dd: el formato que acepta Google Forms para prellenar fechas.
     fechaInicioIso: formatearFechaIso_(inicioRaw),
     fechaFinIso: formatearFechaIso_(finRaw),
@@ -771,6 +779,17 @@ function calcularDuracionViaje_(inicio, fin) {
   const b = new Date(fechaFin.getFullYear(), fechaFin.getMonth(), fechaFin.getDate());
   const dias = Math.round((b - a) / (24 * 60 * 60 * 1000)) + 1;
   return dias > 0 ? dias : 0;
+}
+
+/**
+ * true si la fecha se entiende y su año está entre el año actual y dos años
+ * después. Detecta años mal capturados en el formulario (0026, 2062...).
+ */
+function anioDeViajeValido_(valor, hoy) {
+  if (!valor) return true; // fecha vacía: la regla de fechas ya la rechaza
+  const fecha = valor instanceof Date ? valor : new Date(valor);
+  if (isNaN(fecha.getTime())) return false;
+  return fecha.getFullYear() >= hoy.getFullYear() && fecha.getFullYear() <= hoy.getFullYear() + 2;
 }
 
 function formatearFecha_(valor) {
@@ -1655,13 +1674,16 @@ function construirCorreoRechazo_(data) {
     motivo = motivoRechazoDuracion_(data);
   } else if (data.estatus === CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO) {
     motivo = motivoRechazoCorteAnio_(data);
+  } else if (data.estatus === CONFIG.ESTATUS.RECHAZADO_FECHA_INVALIDA) {
+    motivo = motivoRechazoFechaInvalida_(data);
   } else {
     motivo = motivoRechazoSinElegibles_(data);
   }
 
   const avisoExcluidos = (data.estatus === CONFIG.ESTATUS.RECHAZADO_SIN_ELEGIBLES ||
     data.estatus === CONFIG.ESTATUS.RECHAZADO_FECHAS || data.estatus === CONFIG.ESTATUS.RECHAZADO_DESTINO ||
-    data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION || data.estatus === CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO)
+    data.estatus === CONFIG.ESTATUS.RECHAZADO_DURACION || data.estatus === CONFIG.ESTATUS.RECHAZADO_CORTE_ANIO ||
+    data.estatus === CONFIG.ESTATUS.RECHAZADO_FECHA_INVALIDA)
     ? ''
     : construirAvisoExcluidos_(data.pasajerosExcluidos);
 
@@ -1684,6 +1706,17 @@ function construirCorreoRechazo_(data) {
     barraPieCorreo_() +
     avisoPrivacidadCorreo_()
   );
+}
+
+function motivoRechazoFechaInvalida_(data) {
+  const fechas = (data.fechasInvalidas || []).map((cual) =>
+    'la fecha de ' + cual + ' (<strong>' + escaparHtml_(cual === 'salida' ? data.fechaInicio : data.fechaFin) + '</strong>)');
+  const plural = fechas.length > 1;
+  return '<p style="margin:0 0 14px 0;">Tu solicitud para el destino <strong>' + escaparHtml_(data.destino) + '</strong> no pudo ser ' +
+    'procesada porque ' + fechas.join(' y ') + (plural ? ' no son válidas' : ' no es válida') + '.</p>' +
+    '<p style="margin:0 0 14px 0;">Verifica que el año esté escrito completo, con 4 dígitos (por ejemplo, <strong>' +
+    new Date().getFullYear() + '</strong>).</p>' +
+    '<p style="margin:0;">Te invitamos a corregir ' + (plural ? 'las fechas' : 'la fecha') + ' y enviar nuevamente tu solicitud.</p>';
 }
 
 function motivoRechazoCorteAnio_(data) {

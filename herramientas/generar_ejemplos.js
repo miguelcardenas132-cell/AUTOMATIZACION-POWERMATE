@@ -28,7 +28,7 @@ var SpreadsheetApp = {}; var DriveApp = {}; var UrlFetchApp = {};
 var Session = { getScriptTimeZone: function () { return 'America/Mexico_City'; } };
 var Utilities = { formatDate: function (fecha, tz, formato) {
   var p2 = function (n) { return String(n).padStart(2, '0'); };
-  var f = p2(fecha.getDate()) + '/' + p2(fecha.getMonth() + 1) + '/' + fecha.getFullYear();
+  var f = p2(fecha.getDate()) + '/' + p2(fecha.getMonth() + 1) + '/' + String(fecha.getFullYear()).padStart(4, '0');
   if (formato === 'yyyy-MM-dd') return fecha.getFullYear() + '-' + p2(fecha.getMonth() + 1) + '-' + p2(fecha.getDate());
   return formato === 'dd/MM/yyyy HH:mm:ss' ? f + ' ' + p2(fecha.getHours()) + ':' + p2(fecha.getMinutes()) + ':00' : f;
 } };
@@ -46,9 +46,10 @@ const C = __gas.CONFIG;
 const DIA = 24 * 60 * 60 * 1000;
 const hoy = new Date();
 
-function solicitud(diasHastaSalida, diasViaje, pasajeros, destino) {
+function solicitud(diasHastaSalida, diasViaje, pasajeros, destino, anioSalida) {
   const inicio = new Date(hoy.getTime() + diasHastaSalida * DIA);
   const fin = new Date(inicio.getTime() + diasViaje * DIA);
+  if (anioSalida) inicio.setFullYear(anioSalida); // año mal capturado, p. ej. 0026
   const encabezados = [C.COL_PERFIL, C.COL_AGENTE_INFO, C.COL_NOMBRE_SOLICITANTE, C.COL_EMAIL_CLIENTE,
     C.COL_CORREO_CC, C.COL_DESTINO, C.COL_FECHA_INICIO, C.COL_FECHA_FIN, C.COL_FOLIO,
     C.COL_PRIMA_MASTER, C.COL_PRIMA_SMART, C.COL_PRIMA_ELITE, C.COL_PRIMA_PREMIUM];
@@ -77,7 +78,8 @@ const rechazos = {
   sin_elegibles: solicitud(20, 10, [['Pasajero Excluido', 65], ['Otro Excluido', 71]]),
   exceso_asegurados: solicitud(20, 10, seis),
   destino: solicitud(20, 10, tres, 'Rusia y Finlandia'),
-  duracion: solicitud(20, 366, tres)
+  duracion: solicitud(20, 366, tres),
+  fecha_invalida: solicitud(20, 10, tres, 'España', 26)
 };
 
 fs.mkdirSync(salida, { recursive: true });
