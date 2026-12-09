@@ -2200,6 +2200,80 @@ function marcarEstadoFila_(sheet, fila, encabezados, mensaje) {
  * error de cada fila para que una sola solicitud mal capturada no detenga
  * el resto del lote.
  */
+/**
+ * Menú "Seguro de Viaje" en la hoja de respuestas (se crea solo al abrirla).
+ */
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Seguro de Viaje')
+    .addItem('Reprocesar una fila', 'reprocesarFila')
+    .addToUi();
+}
+
+/**
+ * Reprocesa UNA sola fila, para casos únicos (p. ej. una fecha mal capturada
+ * que ya se corrigió en la hoja). Pregunta el número de fila (por defecto la
+ * seleccionada), muestra un resumen y, al confirmar, la procesa igual que un
+ * envío del formulario: genera la propuesta o el rechazo y lo manda.
+ */
+function reprocesarFila() {
+  const ui = SpreadsheetApp.getUi();
+  const sheet = SpreadsheetApp.getActiveSheet();
+  const seleccionada = sheet.getActiveRange() ? sheet.getActiveRange().getRow() : 0;
+  const r = ui.prompt('Reprocesar una fila',
+    'Hoja: ' + sheet.getName() + '\n' +
+    (seleccionada >= 2 ? 'Fila seleccionada ahora: ' + seleccionada + '. Déjalo vacío para usar esa fila, o ' : '') +
+    'escribe el número de fila a reprocesar:', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const texto = r.getResponseText().trim();
+  const fila = texto ? Number(texto) : seleccionada;
+  if (!Number.isInteger(fila) || fila < 2 || fila > sheet.getLastRow()) {
+    ui.alert('"' + (texto || fila) + '" no es una fila válida (de la 2 a la ' + sheet.getLastRow() + ').');
+    return;
+  }
+
+  const encabezados = leerEncabezados_(sheet);
+  if (indiceDe_(encabezados, CONFIG.COL_FECHA_INICIO) === -1) {
+    ui.alert('Esta hoja no es la de respuestas de propuestas (no tiene la columna "' + CONFIG.COL_FECHA_INICIO + '"). ' +
+      'Abre esa pestaña y vuelve a intentarlo.');
+    return;
+  }
+  SpreadsheetApp.flush(); // que las fórmulas de la fila ya estén recalculadas
+  const valores = sheet.getRange(fila, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const dato = (col) => String(valorOpcional_(encabezados, valores, col) || '').trim() || '—';
+  const estado = dato(CONFIG.COL_ESTADO);
+  const aviso = /^APROBADO/.test(estado)
+    ? '\n\n⚠️ Esta fila ya se envió como APROBADO: se volvería a mandar la propuesta.'
+    : '';
+  const ok = ui.alert('Confirmar reproceso de la fila ' + fila,
+    'Solicitante: ' + dato(CONFIG.COL_NOMBRE_SOLICITANTE) +
+    '\nCorreo: ' + dato(CONFIG.COL_EMAIL_CLIENTE) +
+    '\nDestino: ' + dato(CONFIG.COL_DESTINO) +
+    '\nSalida: ' + formatearFecha_(valorOpcional_(encabezados, valores, CONFIG.COL_FECHA_INICIO)) +
+    '   Regreso: ' + formatearFecha_(valorOpcional_(encabezados, valores, CONFIG.COL_FECHA_FIN)) +
+    '\nEstado actual: ' + estado + aviso +
+    '\n\nSe generará y enviará la propuesta (o el rechazo) con los datos actuales de la fila. ¿Continuar?',
+    ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+
+  try {
+    if (sinCorreoSolicitante_(encabezados, valores)) {
+      marcarEstadoFila_(sheet, fila, encabezados, OMITIDA_SIN_CORREO);
+      ui.alert('La fila ' + fila + ' no tiene correo de quien solicita: no se envió nada.');
+      return;
+    }
+    const data = construirDatosSolicitud_(fila, encabezados, valores);
+    procesarSolicitud_(data);
+    registrarFolioFila_(sheet, fila, encabezados, data.folio);
+    marcarEstadoFila_(sheet, fila, encabezados, data.estatus + ' — folio ' + data.folio +
+      ' — enviado a Power Automate (reprocesada ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm') + ')');
+    ui.alert('Listo: fila ' + fila + ' enviada como ' + data.estatus + ' (folio ' + data.folio + ').');
+  } catch (error) {
+    Logger.log('❌ Reproceso fila ' + fila + ': ' + error.message);
+    marcarEstadoFila_(sheet, fila, encabezados, 'ERROR: ' + error.message);
+    ui.alert('No se pudo reprocesar la fila ' + fila + ': ' + error.message);
+  }
+}
+
 function procesarPegadoMasivo() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   const encabezados = leerEncabezados_(sheet);

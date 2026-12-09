@@ -52,6 +52,14 @@ convierte el HTML a PDF y envía el correo.
 | `herramientas/preparar_plantillas_slip.py` | Regenera las plantillas del SLIP a partir de los originales en Word/RTF. |
 | `docs/proceso-senior79.html` | Mapa del proceso: versión ejecutiva y técnica. |
 
+## Reprocesar una fila (casos únicos)
+
+En la hoja de respuestas de propuestas: menú **Seguro de Viaje → Reprocesar una fila**. Pregunta el
+número de fila (vacío = la seleccionada), muestra solicitante, correo, destino, fechas y estado, y
+al confirmar procesa **solo esa fila** con sus datos actuales: genera y envía la propuesta (o el
+rechazo) y anota "(reprocesada dd/MM/yyyy HH:mm)" en *Estado de envío*. Advierte si la fila ya se
+había enviado como APROBADO. Uso típico: corregir en la hoja una fecha mal capturada y reprocesar.
+
 ## Reglas de negocio
 
 | Regla | Valor | Dónde se cambia (`CONFIG`) |
