@@ -845,11 +845,21 @@ function qrDataUri_(texto) {
   }
 }
 
-/** El formulario admite "NA"/"No" cuando no se quiere copia a otro correo. */
+/**
+ * Correo(s) de copia: deja solo direcciones válidas, separadas por ";".
+ * Cualquier otra cosa ("NA", "N/A", "No", "ninguno", un nombre...) se
+ * descarta, porque Outlook rechaza el envío si el CC no es un correo.
+ */
 function normalizarCC_(valor) {
-  const texto = valor.toString().trim();
-  if (texto === '' || texto.toUpperCase() === 'NA' || texto.toLowerCase() === 'no') return '';
-  return texto;
+  const correos = String(valor === null || valor === undefined ? '' : valor)
+    .match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+  const vistos = {};
+  return correos.filter((c) => {
+    const llave = c.toLowerCase();
+    if (vistos[llave]) return false;
+    vistos[llave] = true;
+    return true;
+  }).join(';');
 }
 
 function leerPrima_(valor) {
