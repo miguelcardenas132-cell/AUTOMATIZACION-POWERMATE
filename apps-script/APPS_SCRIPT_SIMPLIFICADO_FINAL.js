@@ -1771,9 +1771,7 @@ function motivoRechazoTiempo_(data) {
     '<p style="margin:0 0 14px 0;">Por políticas de <strong>Seguro de Viaje</strong>, las ' +
     'solicitudes de propuesta deben realizarse con un mínimo de <strong>' + anticipacionMinima_() + ' días ' +
     'hábiles de anticipación</strong> al inicio del viaje. Este plazo permite validar la información, emitir la ' +
-    'póliza y entregarla antes de la salida.</p>' +
-    '<p style="margin:0;">Si las fechas de tu viaje lo permiten, te invitamos a enviar nuevamente tu solicitud ' +
-    'respetando este plazo.</p>';
+    'póliza y entregarla antes de la salida.</p>';
 }
 
 /**
