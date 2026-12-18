@@ -273,10 +273,20 @@ function onFormSubmitSolicitudEmision(e) {
   let payload;
   if (solicitud.paisExcluido) payload = construirRechazoDestino_(solicitud);
   else if (solicitud.vigencia.estado === 'VENCIDA') payload = construirRechazoVigencia_(solicitud);
-  else payload = construirCorreos_(solicitud);
+  else {
+    solicitud.propuestaAdjunta = verificarPropuestaAdjunta_(solicitud);
+    payload = propuestaFaltante_(solicitud.propuestaAdjunta)
+      ? construirRechazoPropuesta_(solicitud)
+      : construirCorreos_(solicitud);
+  }
   aplicarEtapa_(payload);
-  agregarExpediente_(payload, solicitud);
+  if (typeof agregarExpediente_ === 'function') agregarExpediente_(payload, solicitud);
   enviarAPowerAutomate_(payload);
+}
+
+/** true si no adjuntaron la propuesta o el PDF no es la propuesta de ese folio: se rechaza. */
+function propuestaFaltante_(resultado) {
+  return !!resultado && (resultado.estado === 'NO_CORRESPONDE' || resultado.estado === 'SIN_ARCHIVO');
 }
 
 /**
@@ -465,21 +475,49 @@ function verificarPropuestaAdjunta_(solicitud) {
   const respuesta = buscarRespuesta_(solicitud, CONFIG_EMISION.PREGUNTAS.PROPUESTA);
   const archivos = respuesta ? respuesta.archivos : [];
   if (!archivos.length) return { estado: 'SIN_ARCHIVO', motivo: 'no se adjuntó la propuesta' };
-  let leidos = 0;
+  const nombres = archivos.map(function (a) { return a.nombre; }).join(', ');
+  let otroDocumento = false;
+  let otroFolio = '';
+  let propuestaSinFolio = false;
   let motivo = '';
   for (let i = 0; i < archivos.length; i++) {
     try {
       const texto = textoDePdf_(archivos[i]);
-      if (contieneFolio_(texto, solicitud.folio)) return { estado: 'CORRESPONDE' };
-      if (texto.replace(/\s/g, '').length > 30) leidos++;
+      const esPropuesta = esPropuestaSenior_(texto);
+      if (esPropuesta && contieneFolio_(texto, solicitud.folio)) return { estado: 'CORRESPONDE' };
+      if (esPropuesta) {
+        const folios = texto.match(/SEGURO_VIAJE_\+?79-\d+D-[A-Z]{3}-\d{8}-\d{4,}/g) || [];
+        if (folios.length) otroFolio = folios[0];
+        else propuestaSinFolio = true;
+      } else if (texto.replace(/\s/g, '').length > 30) {
+        otroDocumento = true;
+      }
     } catch (error) {
       motivo = error.message;
     }
   }
-  if (leidos) {
-    return { estado: 'NO_CORRESPONDE', motivo: 'el folio no aparece en ' + archivos.map(function (a) { return a.nombre; }).join(', ') };
-  }
+  if (otroFolio) return { estado: 'NO_CORRESPONDE', tipo: 'OTRO_FOLIO', otroFolio: otroFolio, archivos: nombres,
+    motivo: nombres + ' es la propuesta de otro folio (' + otroFolio + ')' };
+  if (propuestaSinFolio) return { estado: 'SIN_LEER', motivo: 'parece la propuesta, pero no se pudo leer el folio en ' + nombres };
+  if (otroDocumento) return { estado: 'NO_CORRESPONDE', tipo: 'OTRO_DOCUMENTO', archivos: nombres,
+    motivo: nombres + ' no es el PDF de la propuesta (otro documento, o una impresión o captura del correo)' };
   return { estado: 'SIN_LEER', motivo: motivo || 'el PDF no tiene texto legible' };
+}
+
+/**
+ * true si el texto es el PDF de la propuesta SENIOR +79 (no el correo
+ * impreso ni otro documento): trae al menos 3 de las secciones que solo
+ * tiene el PDF. Ignora acentos y mayúsculas, para tolerar el OCR.
+ */
+function esPropuestaSenior_(texto) {
+  // Mismas tolerancias de OCR que contieneFolio_: sin acentos ni espacios, O/0, I/L/1, S/5.
+  const limpiar = function (t) {
+    return String(t || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]/g, '')
+      .replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5');
+  };
+  const t = limpiar(texto);
+  const marcas = ['CANCELACION DE VIAJE', 'INTERRUPCION DE VIAJE', 'RESPONSABILIDAD CIVIL', 'ESPECIFICACIONES', 'EMITE TU POLIZA'];
+  return marcas.filter(function (m) { return t.indexOf(limpiar(m)) !== -1; }).length >= 3;
 }
 
 /**
@@ -646,6 +684,30 @@ function construirRechazoVigencia_(solicitud) {
         'del viaje (' + fechaTexto_(v.salida) + ').');
 }
 
+/**
+ * No adjuntaron la propuesta en PDF (o adjuntaron otro documento, el correo
+ * impreso u otra propuesta): se rechaza y se pide volver a enviar la
+ * solicitud con el PDF de la propuesta.
+ */
+function construirRechazoPropuesta_(solicitud) {
+  const pa = solicitud.propuestaAdjunta || {};
+  const v = solicitud.vigencia || {};
+  Logger.log('⛔ Solicitud rechazada por propuesta adjunta (' + (pa.motivo || pa.estado) + '). Folio ' + solicitud.folio);
+  const detalle = pa.estado === 'SIN_ARCHIVO'
+    ? 'No se adjuntó ningún archivo en la pregunta <strong>"Adjunta la propuesta recibida"</strong>.'
+    : pa.tipo === 'OTRO_FOLIO'
+      ? 'El archivo adjunto como propuesta (<strong>' + escapar_(pa.archivos) + '</strong>) corresponde a otra propuesta ' +
+        '(folio ' + escapar_(pa.otroFolio) + ').'
+      : 'El archivo adjunto como propuesta (<strong>' + escapar_(pa.archivos) + '</strong>) no es el PDF de la propuesta de ' +
+        'Seguro de Viaje SENIOR +79. Es necesario adjuntar el <strong>PDF de la propuesta tal como lo recibiste por correo</strong> ' +
+        '(el archivo "Propuesta Seguro de Viaje Senior +79 - … .pdf"), no una impresión o captura del correo ni otro documento.';
+  const cierre = 'Para continuar, vuelve a llenar la solicitud de emisión desde el <strong>código QR</strong> o el enlace ' +
+    '<strong>"da clic aquí"</strong> de tu propuesta, adjuntando el PDF de la propuesta.' +
+    (v.vence && v.estado === 'VIGENTE' ? ' Recuerda que tu propuesta es válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>.' : '');
+  return construirRechazo_(solicitud, 'RECHAZO_PROPUESTA', 'Propuesta no adjunta',
+    'no fue posible procesarla porque no se adjuntó la propuesta en PDF', detalle, cierre);
+}
+
 /** Destino fuera de la territorialidad: mismo tipo de correo que el rechazo por vigencia. */
 function construirRechazoDestino_(solicitud) {
   Logger.log('⛔ Solicitud rechazada por destino excluido (' + solicitud.paisExcluido + '). Folio ' + solicitud.folio);
@@ -662,7 +724,7 @@ function construirRechazoDestino_(solicitud) {
  * TCC ni expediente. El SLIP va igual en el payload porque el flujo siempre
  * lo convierte, pero no se adjunta a este correo.
  */
-function construirRechazo_(solicitud, tipo, motivoAsunto, motivoCorto, detalleHtml) {
+function construirRechazo_(solicitud, tipo, motivoAsunto, motivoCorto, detalleHtml, cierreHtml) {
   const datos = datosContratante_(solicitud);
   const slip = construirSlip_(solicitud);
   const copia = [CONFIG_EMISION.CORREO_SEGURO_VIAJE].concat(CONFIG_EMISION.COPIA_SIEMPRE)
@@ -675,13 +737,13 @@ function construirRechazo_(solicitud, tipo, motivoAsunto, motivoCorto, detalleHt
       para: datos.correo || CONFIG_EMISION.CORREO_SEGURO_VIAJE,
       cc: copia,
       asunto: 'Solicitud de emisión no procesada || ' + motivoAsunto + (solicitud.folio ? ' || ' + solicitud.folio : ''),
-      cuerpoHtml: correoRechazo_(solicitud, datos, motivoCorto, detalleHtml),
+      cuerpoHtml: correoRechazo_(solicitud, datos, motivoCorto, detalleHtml, cierreHtml),
       adjuntos: []
     }]
   };
 }
 
-function correoRechazo_(solicitud, d, motivoCorto, detalleHtml) {
+function correoRechazo_(solicitud, d, motivoCorto, detalleHtml, cierreHtml) {
   const V = CONFIG_EMISION.VIGENCIA;
   const p = function (html, extra) {
     return '<p style="margin:0 0 ' + (extra === undefined ? 12 : extra) + 'px 0;font-family:' + FUENTE_EMISION +
@@ -699,9 +761,10 @@ function correoRechazo_(solicitud, d, motivoCorto, detalleHtml) {
       (d.contratante ? ' (contratante: <strong>' + escapar_(d.contratante) + '</strong>)' : '') +
       ', pero <strong>' + motivoCorto + '</strong>.') +
     p(detalleHtml) +
-    p('Para continuar, solicita una nueva propuesta. Recuerda que las propuestas se piden con al menos ' +
-      reglaVigencia_(new Date(), 'DIAS_ANTICIPACION_PROPUESTA') + ' días hábiles de anticipación a la salida.', 8) +
-    boton +
+    (cierreHtml
+      ? p(cierreHtml, 16)
+      : p('Para continuar, solicita una nueva propuesta. Recuerda que las propuestas se piden con al menos ' +
+          reglaVigencia_(new Date(), 'DIAS_ANTICIPACION_PROPUESTA') + ' días hábiles de anticipación a la salida.', 8) + boton) +
     p('Saludos.', 0) + p('&nbsp;', 0) + p('&nbsp;', 0) +
     firmaTexto_(true) + pieFecha_(solicitud.fecha) +
   '</div>';
@@ -757,17 +820,6 @@ function construirCorreos_(solicitud) {
         (solicitud.folio ? ' || ' + solicitud.folio : ''),
       cuerpoHtml: correoConfirmacion_(solicitud),
       adjuntos: adjuntosPayload_(solicitud.archivos)
-    }] : []).concat(datos.correo && solicitud.propuestaAdjunta.estado === 'NO_CORRESPONDE' ? [{
-      // El PDF adjunto no es la propuesta del folio: se le pide al cliente la
-      // correcta. No detiene nada; Seguro de Viaje decide si espera o emite
-      // con la propuesta de su buzón. Copia a Seguro de Viaje para que la
-      // respuesta del cliente llegue al hilo.
-      tipo: 'AVISO_PROPUESTA',
-      para: datos.correo,
-      cc: [CONFIG_EMISION.CORREO_SEGURO_VIAJE].concat(CONFIG_EMISION.COPIA_SIEMPRE).filter(function (c) { return c; }).join(';'),
-      asunto: 'Acción requerida: adjunta tu propuesta || Seguro de Viaje SENIOR +79 || ' + solicitud.folio,
-      cuerpoHtml: correoAvisoPropuesta_(solicitud, datos),
-      adjuntos: []
     }] : [])
   };
 }
@@ -890,9 +942,7 @@ function correoSeguroViaje_(solicitud, d, slip) {
     : pa.estado === 'NO_CORRESPONDE'
     ? '<div style="background-color:#fdecea;border-left:4px solid #b3261e;padding:8px 12px;margin-bottom:10px;color:#7f1d1d;">' +
       '⛔ <strong>El PDF adjunto como propuesta NO corresponde a la propuesta ' + escapar_(solicitud.folio) + '</strong> (' +
-      escapar_(pa.motivo) + ').' + (d.correo ? ' Al cliente ya se le pidió en automático la propuesta correcta ' +
-      '(correo "Acción requerida: adjunta tu propuesta"); su respuesta llegará a este buzón.' : ' Pedir la propuesta correcta antes de emitir.') +
-      '</div>'
+      escapar_(pa.motivo) + '). Se procesó por autorización manual; pedir la propuesta correcta antes de emitir.</div>'
     : pa.estado === 'SIN_LEER' || pa.estado === 'SIN_ARCHIVO'
     ? '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:8px 12px;margin-bottom:10px;color:#7a5b00;">' +
       '⚠️ <strong>No se pudo revisar la propuesta adjunta</strong> (' + escapar_(pa.motivo) + '). Revisarla a mano antes de emitir.</div>'
@@ -918,38 +968,6 @@ function correoConfirmacion_(solicitud) {
     'Hemos recibido tu solicitud de emisión con base en la siguiente información y los documentos adjuntos. ' +
     'Nuestro equipo ya se encuentra trabajando en ella, y en un lapso máximo de 72 hrs estarás recibiendo tu póliza.</p>';
   return marcoExpediente_('Confirmación de Solicitud — Seguro de Viaje SENIOR +79', intro, solicitud, true);
-}
-
-/**
- * Aviso al cliente cuando el PDF que subió como propuesta no corresponde al
- * folio de su solicitud: le pide responder con la propuesta correcta.
- */
-function correoAvisoPropuesta_(solicitud, d) {
-  const p = function (html, extra) {
-    return '<p style="margin:0 0 ' + (extra === undefined ? 12 : extra) + 'px 0;font-family:' + FUENTE_EMISION +
-      ';font-size:10.5pt;line-height:1.45;color:#222222;">' + html + '</p>';
-  };
-  const archivos = ((buscarRespuesta_(solicitud, CONFIG_EMISION.PREGUNTAS.PROPUESTA) || {}).archivos || [])
-    .map(function (a) { return '<strong>' + escapar_(a.nombre) + '</strong>'; }).join(', ');
-  const v = solicitud.vigencia || {};
-  const vence = v.vence && (v.estado === 'VIGENTE' || v.estado === 'AUTORIZADA')
-    ? p('Recuerda que tu propuesta es válida hasta el <strong>' + fechaTexto_(v.vence) + '</strong>, por lo que te sugerimos ' +
-        'enviarla a la brevedad para emitir tu póliza antes de tu viaje.')
-    : '';
-  const accion = '<div style="background-color:#fff4e5;border-left:4px solid #e0a800;padding:10px 14px;margin:0 0 12px 0;' +
-    'font-family:' + FUENTE_EMISION + ';font-size:10.5pt;line-height:1.45;color:#222222;">' +
-    '<strong>Para continuar con tu emisión:</strong> responde a este correo adjuntando la <strong>propuesta de Seguro de ' +
-    'Viaje SENIOR +79 en PDF</strong> que recibiste por correo, con el folio indicado arriba.</div>';
-
-  const intro = cajaFolio_(solicitud.folio) +
-    p('Hola, buen día.') +
-    p('Recibimos tu solicitud de emisión del Seguro de Viaje SENIOR +79' +
-      (d.contratante ? ' a nombre de <strong>' + escapar_(d.contratante) + '</strong>' : '') + '.') +
-    p('Al revisarla, identificamos que el documento que adjuntaste como propuesta' + (archivos ? ' (' + archivos + ')' : '') +
-      ' <strong>no corresponde a la propuesta de Seguro de Viaje de ese folio</strong>.') +
-    accion + vence +
-    p('Quedamos atentos.', 4) + p('Saludos.', 0);
-  return marcoExpediente_('Acción requerida — Seguro de Viaje SENIOR +79', intro, solicitud, true, true);
 }
 
 function cajaFolio_(folio) {
@@ -1361,14 +1379,14 @@ function enviarAPowerAutomate_(payload) {
  */
 function onOpen() {
   FormApp.getUi().createMenu('Seguro de Viaje')
-    .addItem('Autorizar solicitud rechazada por vigencia', 'autorizarSolicitudVencida')
+    .addItem('Autorizar solicitud rechazada', 'autorizarSolicitudVencida')
     .addToUi();
 }
 
 /** Botón del menú: pide el folio, muestra el resumen y procesa al confirmar. */
 function autorizarSolicitudVencida() {
   const ui = FormApp.getUi();
-  const r = ui.prompt('Autorizar solicitud rechazada por vigencia',
+  const r = ui.prompt('Autorizar solicitud rechazada',
     'Pega el folio de la propuesta (viene en el asunto del correo de rechazo):', ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
   const folio = (r.getResponseText().match(/SEGURO_VIAJE_\S+|COT-\S+/) || [r.getResponseText().trim()])[0];
@@ -1389,7 +1407,7 @@ function autorizarSolicitudVencida() {
     ? 'La propuesta vencía el ' + fechaTexto_(previa.solicitud.vigencia.vence) + '.'
     : previa.estadoOriginal === 'VIGENTE'
       ? 'Con la regla actual esta solicitud está VIGENTE (vence el ' + fechaTexto_(previa.solicitud.vigencia.vence) + '). ' +
-        'Si al cliente le llegó un rechazo (regla anterior), confirma para procesarla. Si ya se procesó normal, cancela para no duplicar correos.'
+        'Si al cliente le llegó un rechazo (por vigencia o por la propuesta adjunta), confirma para procesarla. Si ya se procesó normal, cancela para no duplicar correos.'
       : '⚠️ No se pudo revisar la vigencia (' + previa.estadoOriginal + ').';
   const ok = ui.alert('Confirmar autorización',
     'Folio: ' + folio + '\nContratante: ' + d.contratante + '\nCorreo: ' + (d.correo || 'sin correo') +

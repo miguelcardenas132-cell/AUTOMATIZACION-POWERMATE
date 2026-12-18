@@ -63,27 +63,24 @@ viernes, sin descontar festivos.
 ### Revisión de la propuesta adjunta
 
 El script lee el PDF que subieron en *Adjunta la propuesta recibida* (Drive lo convierte con OCR,
-así que también funciona con una propuesta impresa y escaneada) y busca el folio de la solicitud.
-**Solo avisa, nunca rechaza**:
+así que también funciona con una propuesta impresa y escaneada). Para darlo por bueno, el PDF debe
+ser **la propuesta** (trae al menos 3 de sus secciones: Cancelación de Viaje, Interrupción de
+Viaje, Responsabilidad Civil, Especificaciones, "Emite tu póliza") **y** traer el folio de la
+solicitud. El OCR tolera acentos, espacios y confusiones típicas (O/0, I/1, S/5).
 
-- ✔ verde: la propuesta corresponde al folio.
-- ⛔ rojo: se leyó el PDF y el folio no aparece (otro documento u otra propuesta). El asunto del
-  correo a Seguro de Viaje termina en `|| REVISAR PROPUESTA`.
-  Además sale en automático al cliente el correo *Acción requerida: adjunta tu propuesta ||
-  Seguro de Viaje SENIOR +79 || <folio>* (copia a segurodeviaje@, Eloisa y Miguel), que le pide
-  responder con la propuesta correcta. No detiene nada: TCI, TCC y confirmación salen igual, y
-  Seguro de Viaje decide si espera la respuesta o emite con la propuesta de su buzón. No requiere
-  cambios en el flujo (el *Apply to each* manda todos los correos del payload).
-- ⚠️ naranja: no se pudo leer (foto ilegible, sin el servicio Drive) o no adjuntaron propuesta.
+| Resultado | Qué pasa |
+|---|---|
+| ✔ Corresponde | Sale normal; el correo a Seguro de Viaje lo indica en verde. |
+| ⛔ No adjuntaron archivo, adjuntaron otro documento (el correo impreso, una cotización de otro producto…) u otra propuesta | **Se rechaza**: un solo correo *Solicitud de emisión no procesada \|\| Propuesta no adjunta \|\| <folio>* al cliente, con copia a segurodeviaje@, Eloisa y Miguel, pidiendo volver a llenar la solicitud con el PDF de la propuesta. No salen TCI ni TCC. |
+| ⚠️ No se pudo leer (foto ilegible, folio ilegible, sin servicio Drive) | Sale normal con aviso naranja para revisar a mano (no se rechaza para no frenar propuestas buenas mal escaneadas). |
 
-El OCR tolera espacios, guiones y confusiones típicas (O/0, I/1, S/5), y también acepta solo la
-fecha y el consecutivo del folio. Para revisar la última solicitud sin enviar nada:
-`probarLecturaPropuesta()`.
+Si hay que aceptar una de estas solicitudes de todos modos, se usa el menú **Autorizar solicitud
+rechazada**. Para revisar la última solicitud sin enviar nada: `probarLecturaPropuesta()`.
 
-### Autorizar una solicitud rechazada por vigencia
+### Autorizar una solicitud rechazada
 
 Si una solicitud se rechazó por vigencia y se decide aceptarla, en el **editor del formulario**
-de emisión aparece el menú **Seguro de Viaje → Autorizar solicitud rechazada por vigencia**
+de emisión aparece el menú **Seguro de Viaje → Autorizar solicitud rechazada**
 (si no se ve, está en el ícono de rompecabezas).
 
 1. Pega el folio (viene en el asunto del correo de rechazo).
